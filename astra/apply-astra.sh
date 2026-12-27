@@ -76,8 +76,12 @@ if [ "$MODE" = "--with-bakasu-susfs" ]; then
   [ -f "$KSRC/drivers/kernelsu/Kconfig" ] || { echo "[astra] ERROR: missing drivers/kernelsu/Kconfig" >&2; exit 1; }
 
   if ! grep -q 'drivers/kernelsu/Kconfig' "$KSRC/drivers/Kconfig"; then
-    LAST_END="$(grep -n '^endmenu$' "$KSRC/drivers/Kconfig" | tail -n 1 | cut -d: -f1)"
-    sed -i "${LAST_END}i source \"drivers/kernelsu/Kconfig\"" "$KSRC/drivers/Kconfig"
+    if grep -q '^endmenu$' "$KSRC/drivers/Kconfig"; then
+      LAST_END="$(grep -n '^endmenu$' "$KSRC/drivers/Kconfig" | tail -n 1 | cut -d: -f1)"
+      sed -i "${LAST_END}i source \"drivers/kernelsu/Kconfig\"" "$KSRC/drivers/Kconfig"
+    else
+      printf '\nsource "drivers/kernelsu/Kconfig"\n' >> "$KSRC/drivers/Kconfig"
+    fi
   fi
   if ! grep -q 'kernelsu' "$KSRC/drivers/Makefile"; then
     printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> "$KSRC/drivers/Makefile"
@@ -101,7 +105,11 @@ if [ "$MODE" = "--with-bakasu-susfs" ]; then
   if patch -d "$KSRC" -p1 -R --dry-run --batch -s < "$SUSFS_PATCH" >/dev/null 2>&1; then
     echo "[astra]   SUSFS v2.4.0 kernel patch already applied."
   else
-    patch -d "$KSRC" -p1 --batch --forward --no-backup-if-mismatch -F 3 < "$SUSFS_PATCH"
+    patch -d "$KSRC" -p1 --batch --forward --no-backup-if-mismatch -F 3 < "$SUSFS_PATCH" || {
+      echo "[astra] ERROR: SUSFS v2.4.0 patch failed to apply cleanly (check rejected hunks above)" >&2
+      find "$KSRC" -name '*.rej' -maxdepth 4 -print || true
+      exit 1
+    }
     echo "[astra]   SUSFS v2.4.0 kernel patch applied."
   fi
 

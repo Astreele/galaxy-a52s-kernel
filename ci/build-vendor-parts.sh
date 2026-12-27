@@ -57,6 +57,9 @@ if [ ! -f "$WORK_DIR/bsp612/out/dist/dtb/yupik.dtb" ]; then
       scripts/kconfig/merge_config.sh -m -O "$WORK_DIR/bsp612/out/lahaina" \
       "$WORK_DIR/bsp612/out/lahaina/.config" "$WORK_DIR/bsp612/lahaina_perf.fragment" ) \
       > "$LOGS_DIR/bsp612-dt-merge.log" 2>&1
+  make -C "$WORK_DIR/bsp612/kernel" ARCH=arm64 LLVM="$CLANG_612/" \
+    O="$WORK_DIR/bsp612/out/lahaina" KCONFIG_EXT_PREFIX="$WORK_DIR/bsp612/soc-repo/" \
+    olddefconfig < /dev/null > "$LOGS_DIR/bsp612-dt-olddefconfig.log" 2>&1
   DTC_INCLUDE="$WORK_DIR/bsp612/soc-repo/include" \
     make -C "$WORK_DIR/bsp612/kernel" ARCH=arm64 LLVM="$CLANG_612/" \
     O="$WORK_DIR/bsp612/out/lahaina" KCONFIG_EXT_PREFIX="$WORK_DIR/bsp612/soc-repo/" \
@@ -77,7 +80,10 @@ if [ -n "$ROM_DTBO" ] && [ -f "$ROM_DTBO" ]; then
   sed -i "s|^MKDTBO=.*|MKDTBO=$MKDTBO_PY|" "$WORK_DIR/drivers612/boarddt/check-dt.sh"
   # Ensure hwbringup GPU/video/audio dtbos exist before mkandroidtree.sh
   if [ -x "$WORK_DIR/drivers612/hwbringup/mkdtb.sh" ]; then
-    (cd "$WORK_DIR/drivers612/boarddt" && SRC=stock1 ./check-dt.sh) > "$LOGS_DIR/boarddt-check.log" 2>&1 || true
+    if ! (cd "$WORK_DIR/drivers612/boarddt" && SRC=stock1 ./check-dt.sh) > "$LOGS_DIR/boarddt-check.log" 2>&1; then
+      echo "[parts:$VARIANT] WARNING: boarddt/check-dt.sh exited non-zero; tail:"
+      tail -n 30 "$LOGS_DIR/boarddt-check.log"
+    fi
     mkdir -p "$WORK_DIR/out-ack/kx"
     kexec/mkfulltree.sh r02 "$WORK_DIR/out-ack/kx/full-r02-usb.dtb" > "$LOGS_DIR/mkfulltree.log" 2>&1
     "$WORK_DIR/drivers612/hwbringup/mkdtb.sh" > "$LOGS_DIR/hwbringup-mkdtb.log" 2>&1

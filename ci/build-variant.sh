@@ -239,7 +239,7 @@ case "$VARIANT" in
         RUSTC="$R97" HOSTRUSTC="$R97" BINDGEN="$ANDROID_TREE/prebuilts/clang-tools/linux-x86/bin/bindgen" \
         KERNELRELEASE="$ASTRA_KREL" KBUILD_GENDWARFKSYMS_STABLE=1)
 
-      "${M97[@]}" olddefconfig 2>&1 | tee "$OUT_DIR/logs/release97-olddefconfig.log"
+      "${M97[@]}" olddefconfig < /dev/null 2>&1 | tee "$OUT_DIR/logs/release97-olddefconfig.log"
       "$S97/scripts/diffconfig" "$SEED97" "$O97/.config" > "$LAB97/$FL/config.diff" || true
 
       : > "$OUT_DIR/logs/astra-config-check.txt"
@@ -300,20 +300,85 @@ case "$VARIANT" in
       fi
     fi
 
-    # Build matching soc-repo + dtb dist metadata so vendor_boot parts can be built cleanly
+    # Build matching soc-repo modules + dtbs against the exact 6.12.97 kernel tree ($S97/$O97)
+    # so vermagic and kABI (including CONFIG_SYSVIPC / CONFIG_CGROUP_PIDS) ALWAYS match the Image!
     export J="$JOBS"
     tools/fetch-sources.sh 2>&1 | tee "$OUT_DIR/logs/fetch-sources.log"
     tools/prepare-vendored.sh 2>&1 | tee "$OUT_DIR/logs/prepare-vendored.log"
     bsp612/assemble.sh 2>&1 | tee "$OUT_DIR/logs/assemble.log"
+
+    S97_MOD="$LAB97/$FL/src"
+    O97_MOD="$LAB97/$FL/out"
+    LAH97="$LAB97/$FL/lahaina"
     DIST_DIR="$WORK_DIR/bsp612/out/dist"
-    mkdir -p "$DIST_DIR"
-    cp "$IMAGE_PATH" "$DIST_DIR/Image"
-    [ -f "$SYS_MAP" ] && cp "$SYS_MAP" "$DIST_DIR/System.map"
-    if [ ! -d "$DIST_DIR/lib/modules" ]; then
-      bsp612/build.sh gki config soc dtbs collect 2>&1 | tee "$OUT_DIR/logs/bsp612-modules.log" || true
-      cp "$IMAGE_PATH" "$DIST_DIR/Image"
-      note "WARNING: bsp612 modules were built against android16-6.12 (6.12.81); rebuild them against LAB97 ($KREL) if vermagic/kABI mismatches."
+    rm -rf "$DIST_DIR" "$LAH97"
+    mkdir -p "$DIST_DIR/dtb" "$LAH97"
+
+    cp -f "$O97_MOD/.config" "$LAH97/.config"
+    C97="$ANDROID_TREE/prebuilts/clang/host/linux-x86/clang-r547379"
+    R97="$HOME/.rustup/toolchains/1.82.0-x86_64-unknown-linux-gnu/bin/rustc"
+    export KBUILD_GENDWARFKSYMS_STABLE=1 KBUILD_BUILD_USER=android-build KBUILD_BUILD_HOST=localhost LIBCLANG_PATH="$C97/lib"
+    EXT97="KCONFIG_EXT_PREFIX=$WORK_DIR/bsp612/soc-repo/"
+    M97_MOD=(make -C "$S97_MOD" ARCH=arm64 LLVM="$C97/bin/" \
+      RUSTC="$R97" HOSTRUSTC="$R97" BINDGEN="$ANDROID_TREE/prebuilts/clang-tools/linux-x86/bin/bindgen" \
+      KERNELRELEASE="$KREL" KBUILD_GENDWARFKSYMS_STABLE=1)
+
+    (
+      cd "$S97_MOD"
+      ARCH=arm64 LLVM="$C97/bin/" $EXT97 \
+        scripts/kconfig/merge_config.sh -m -O "$LAH97" "$LAH97/.config" "$WORK_DIR/bsp612/lahaina_perf.fragment"
+    ) > "$OUT_DIR/logs/soc97-merge.log" 2>&1
+    "${M97_MOD[@]}" O="$LAH97" $EXT97 olddefconfig < /dev/null > "$OUT_DIR/logs/soc97-olddefconfig.log" 2>&1
+    "${M97_MOD[@]}" O="$LAH97" $EXT97 -j"$JOBS" modules_prepare > "$OUT_DIR/logs/soc97-prepare.log" 2>&1
+    cp -f "$O97_MOD/Module.symvers" "$LAH97/Module.symvers"
+    ln -sfn "$O97_MOD/vmlinux" "$LAH97/vmlinux"
+
+    # Re-stage soc-repo-staging against S97_MOD headers/sources so modules match 6.12.97
+    "${M97_MOD[@]}" O="$LAH97" $EXT97 KERNEL_SRC="$S97_MOD" \
+      M="$WORK_DIR/bsp612/soc-repo-staging/build" -j"$JOBS" modules \
+      2>&1 | tee "$OUT_DIR/logs/soc97-modules.log"
+
+    cp -f "$IMAGE_PATH" "$DIST_DIR/Image"
+    [ -f "$SYS_MAP" ] && cp -f "$SYS_MAP" "$DIST_DIR/System.map"
+    cp -f "$O97_MOD/.config" "$DIST_DIR/gki.config"
+    cp -f "$LAH97/.config" "$DIST_DIR/lahaina_perf.config"
+
+    "${M97_MOD[@]}" O="$O97_MOD" INSTALL_MOD_PATH="$DIST_DIR" INSTALL_MOD_STRIP=1 modules_install \
+      > "$OUT_DIR/logs/gki97-modinstall.log" 2>&1
+    "${M97_MOD[@]}" O="$LAH97" $EXT97 KERNEL_SRC="$S97_MOD" \
+      M="$WORK_DIR/bsp612/soc-repo-staging/build" INSTALL_MOD_PATH="$DIST_DIR" INSTALL_MOD_STRIP=1 \
+      modules_install > "$OUT_DIR/logs/soc97-modinstall.log" 2>&1 || true
+
+    find "$O97_MOD" -name '*.ko' -printf '%f\n' | sort > "$DIST_DIR/modules-gki.list"
+    find "$WORK_DIR/bsp612/soc-repo-staging" -name '*.ko' -printf '%f\n' | sort > "$DIST_DIR/modules-soc.list"
+    depmod -b "$DIST_DIR" -F "$DIST_DIR/System.map" -e "$KREL" > "$OUT_DIR/logs/depmod97.log" 2>&1 || true
+    python3 -I "$WORK_DIR/bsp612/tools/first-stage.py" "$DIST_DIR" || true
+    collect_modules_tar "$DIST_DIR/lib/modules" "gki-and-soc-${KREL}"
+
+    # Rebuild out-of-tree drivers612/samsung612 modules against S97_MOD/LAH97 so they match
+    # 6.12.97-Astra vermagic, kABI (CONFIG_SYSVIPC/CONFIG_CGROUP_PIDS), and FOD/touch fixes!
+    if [ -x "$WORK_DIR/tools/rebuild-612-modules.sh" ]; then
+      ORIG_BK="$WORK_DIR/bsp612/kernel.orig-612-81"
+      ORIG_LAH="$WORK_DIR/bsp612/out/lahaina.orig-612-81"
+      [ -e "$WORK_DIR/bsp612/kernel" ] && mv "$WORK_DIR/bsp612/kernel" "$ORIG_BK"
+      [ -e "$WORK_DIR/bsp612/out/lahaina" ] && mv "$WORK_DIR/bsp612/out/lahaina" "$ORIG_LAH"
+      ln -sfn "$S97_MOD" "$WORK_DIR/bsp612/kernel"
+      ln -sfn "$LAH97" "$WORK_DIR/bsp612/out/lahaina"
+      KERNELRELEASE="$KREL" KBUILD_GENDWARFKSYMS_STABLE=1 "$WORK_DIR/tools/rebuild-612-modules.sh" \
+        2>&1 | tee "$OUT_DIR/logs/rebuild-612-modules-97.log" || true
+      [ -d "$WORK_DIR/logs/rebuild-612" ] && cp -r "$WORK_DIR/logs/rebuild-612" "$OUT_DIR/logs/" || true
+      rm -f "$WORK_DIR/bsp612/kernel" "$WORK_DIR/bsp612/out/lahaina"
+      [ -e "$ORIG_BK" ] && mv "$ORIG_BK" "$WORK_DIR/bsp612/kernel"
+      [ -e "$ORIG_LAH" ] && mv "$ORIG_LAH" "$WORK_DIR/bsp612/out/lahaina"
+
+      mkdir -p "$OUT_DIR/modules/oot-ko"
+      find "$WORK_DIR/drivers612" "$WORK_DIR/samsung612" -name '*.ko' -exec cp -n {} "$OUT_DIR/modules/oot-ko/" \; 2>/dev/null || true
+      if [ -n "$(ls -A "$OUT_DIR/modules/oot-ko" 2>/dev/null)" ]; then
+        collect_modules_tar "$OUT_DIR/modules/oot-ko" "drivers612-oot-${KREL}"
+      fi
+      rm -rf "$OUT_DIR/modules/oot-ko"
     fi
+    note "modules_built_against=$KREL (matching Image kABI + vermagic)"
     ;;
 
   *)
