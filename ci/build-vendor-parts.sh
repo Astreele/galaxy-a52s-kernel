@@ -1,0 +1,246 @@
+#!/usr/bin/env bash
+# Build the 4 vendor_boot/dtbo parts from source for ANY variant (6.12-bsp, 6.18-ack,
+# 6.12.97-plain, 6.12.97-susfs):
+#   1. vendor_boot.dtb
+#   2. vendor-cmdline.txt
+#   3. vendor-ramdisk-a52.cpio.lz4
+#   4. dtbo.raw
+#
+# Uses upstream's own DT recipes (boarddt/check-dt.sh, kexec/mkandroidtree.sh,
+# bsp618/android/mkdtb-618.sh, a52sxq-realboot-dtbo.dts) and stage load lists
+# (bsp618/android/stage-618/*/load.list + drivers612/modem/stages/).
+set -euo pipefail
+
+VARIANT="${1:?usage: build-vendor-parts.sh <variant> <out_parts_dir>}"
+PARTS_OUT="${2:?out_parts_dir}"
+WORK_DIR="${WORK_DIR:?WORK_DIR}"
+HOST_TOOLS_DIR="${HOST_TOOLS_DIR:?HOST_TOOLS_DIR}"
+KREL="${KREL:?KREL}"
+DIST_DIR="${DIST_DIR:?DIST_DIR}"
+ROM_DTBO="${ROM_DTBO:-}"
+SYS_MAP="${SYS_MAP:-$DIST_DIR/System.map}"
+SRC_SHA="${SRC_SHA:-unknown}"
+LOGS_DIR="${LOGS_DIR:-$PARTS_OUT/logs}"
+
+mkdir -p "$PARTS_OUT" "$LOGS_DIR"
+ST="$(mktemp -d "${TMPDIR:-/tmp}/a52s-parts.XXXXXX")"
+trap 'rm -rf "$ST"' EXIT
+
+cd "$WORK_DIR"
+
+log() { echo "[parts:$VARIANT] $*"; }
+
+# ---------------------------------------------------------------- 1. dtbo.raw
+log "building dtbo.raw from drivers612/realboot/dts/a52sxq-realboot-dtbo.dts"
+MARKER="${VARIANT}-${SRC_SHA}"
+sed "s/@MARKER@/$MARKER/g" drivers612/realboot/dts/a52sxq-realboot-dtbo.dts > "$ST/dtbo.dts"
+dtc -@ -q -I dts -O dtb -o "$PARTS_OUT/dtbo.raw" "$ST/dtbo.dts"
+
+# ---------------------------------------------------------------- 2. vendor_boot.dtb
+log "building vendor_boot.dtb"
+# Ensure 6.12 base DTB (yupik.dtb) exists even for 6.18 / 6.12.97 variants
+if [ ! -f "$WORK_DIR/bsp612/out/dist/dtb/yupik.dtb" ]; then
+  log "yupik.dtb missing; running bsp612 assemble + config + dtbs"
+  if [ ! -d "$WORK_DIR/bsp612/kernel/.git" ]; then
+    tools/fetch-sources.sh bsp612/kernel donors/clo-kernel-6.12 donors/clo-devicetree-6.12
+  fi
+  bsp612/assemble.sh > "$LOGS_DIR/bsp612-dt-assemble.log" 2>&1
+  # dtbs only needs gki_defconfig + lahaina_perf.fragment (no need to recompile Image)
+  CLANG_612="$ANDROID_TREE/prebuilts/clang/host/linux-x86/clang-r547379/bin"
+  [ -x "$CLANG_612/clang" ] || CLANG_612="$ANDROID_TREE/prebuilts/clang/host/linux-x86/clang-r596125/bin"
+  mkdir -p "$WORK_DIR/bsp612/out/lahaina" "$WORK_DIR/bsp612/out/dist/dtb"
+  make -C "$WORK_DIR/bsp612/kernel" ARCH=arm64 LLVM="$CLANG_612/" \
+    O="$WORK_DIR/bsp612/out/lahaina" KCONFIG_EXT_PREFIX="$WORK_DIR/bsp612/soc-repo/" \
+    gki_defconfig > "$LOGS_DIR/bsp612-dt-defconfig.log" 2>&1
+  ( cd "$WORK_DIR/bsp612/kernel" && ARCH=arm64 LLVM="$CLANG_612/" \
+      KCONFIG_EXT_PREFIX="$WORK_DIR/bsp612/soc-repo/" \
+      scripts/kconfig/merge_config.sh -m -O "$WORK_DIR/bsp612/out/lahaina" \
+      "$WORK_DIR/bsp612/out/lahaina/.config" "$WORK_DIR/bsp612/lahaina_perf.fragment" ) \
+      > "$LOGS_DIR/bsp612-dt-merge.log" 2>&1
+  DTC_INCLUDE="$WORK_DIR/bsp612/soc-repo/include" \
+    make -C "$WORK_DIR/bsp612/kernel" ARCH=arm64 LLVM="$CLANG_612/" \
+    O="$WORK_DIR/bsp612/out/lahaina" KCONFIG_EXT_PREFIX="$WORK_DIR/bsp612/soc-repo/" \
+    DTC_FLAGS=-@ dtstree=arch/arm64/boot/dts/vendor -j"$(nproc)" dtbs \
+    > "$LOGS_DIR/bsp612-dt-build.log" 2>&1
+  cp "$WORK_DIR/bsp612/out/lahaina/arch/arm64/boot/dts/vendor/qcom/yupik.dtb" \
+    "$WORK_DIR/bsp612/out/dist/dtb/yupik.dtb"
+fi
+
+# drivers612/boarddt/check-dt.sh expects testdev-PHONE{1,2}/dtbo.img and MKDTBO.
+# Feed it the ROM's dtbo.img (from rom_images_repo) and run SRC=stock1 cleanly.
+if [ -n "$ROM_DTBO" ] && [ -f "$ROM_DTBO" ]; then
+  mkdir -p "$WORK_DIR/testdev-PHONE1" "$WORK_DIR/testdev-PHONE2"
+  cp -f "$ROM_DTBO" "$WORK_DIR/testdev-PHONE1/dtbo.img"
+  cp -f "$ROM_DTBO" "$WORK_DIR/testdev-PHONE2/dtbo.img"
+  MKDTBO_PY="$HOST_TOOLS_DIR/libufdt/utils/src/mkdtboimg.py"
+  cp "$WORK_DIR/drivers612/boarddt/check-dt.sh" "$ST/check-dt.sh.orig"
+  sed -i "s|^MKDTBO=.*|MKDTBO=$MKDTBO_PY|" "$WORK_DIR/drivers612/boarddt/check-dt.sh"
+  # Ensure hwbringup GPU/video/audio dtbos exist before mkandroidtree.sh
+  if [ -x "$WORK_DIR/drivers612/hwbringup/mkdtb.sh" ]; then
+    (cd "$WORK_DIR/drivers612/boarddt" && SRC=stock1 ./check-dt.sh) > "$LOGS_DIR/boarddt-check.log" 2>&1 || true
+    mkdir -p "$WORK_DIR/out-ack/kx"
+    kexec/mkfulltree.sh r02 "$WORK_DIR/out-ack/kx/full-r02-usb.dtb" > "$LOGS_DIR/mkfulltree.log" 2>&1
+    "$WORK_DIR/drivers612/hwbringup/mkdtb.sh" > "$LOGS_DIR/hwbringup-mkdtb.log" 2>&1
+  fi
+  MODEM=1 kexec/mkandroidtree.sh "$ST/android-r02.dtb" > "$LOGS_DIR/mkandroidtree.log" 2>&1
+  mv "$ST/check-dt.sh.orig" "$WORK_DIR/drivers612/boarddt/check-dt.sh"
+  if [ "$VARIANT" = "6.18-ack" ]; then
+    bsp618/android/mkdtb-618.sh "$ST/android-r02.dtb" "$ST/android-r02-618.dtb" > "$LOGS_DIR/mkdtb-618.log" 2>&1
+    # Remove kexec-only a52ram reservation for real boot (same as drivers612/realboot/build-realboot.sh)
+    fdtput -r "$ST/android-r02-618.dtb" /reserved-memory/a52ram@f0be0000 2>/dev/null || true
+    cp "$ST/android-r02-618.dtb" "$PARTS_OUT/vendor_boot.dtb"
+  else
+    cp "$ST/android-r02.dtb" "$PARTS_OUT/vendor_boot.dtb"
+  fi
+else
+  log "WARNING: no ROM dtbo.img provided; falling back to base yupik.dtb (board overlays NOT applied)"
+  cp "$WORK_DIR/bsp612/out/dist/dtb/yupik.dtb" "$PARTS_OUT/vendor_boot.dtb"
+fi
+
+# ---------------------------------------------------------------- 3. vendor-cmdline.txt
+log "generating vendor-cmdline.txt"
+if [ "$VARIANT" = "6.18-ack" ]; then
+  GATE="androidboot.a52sxq.k618vb=1"
+  EXTRA="sched_proxy_exec=0"
+else
+  GATE="androidboot.a52sxq.k612vb=1"
+  EXTRA=""
+fi
+VC="console=null androidboot.hardware=qcom androidboot.memcg=1 androidboot.usbcontroller=a600000.dwc3 loop.max_part=7 firmware_class.path=/vendor/firmware_mnt/image,/vendor/firmware-modem/image iptable_raw.raw_before_defrag=1 ip6table_raw.raw_before_defrag=1 printk.devkmsg=on clk_ignore_unused pd_ignore_unused regulator_ignore_unused $GATE fw_devlink.sync_state=timeout deferred_probe_timeout=30 androidboot.first_stage_console=2"
+[ -n "$EXTRA" ] && VC="$VC $EXTRA"
+printf '%s\n' "$VC" > "$PARTS_OUT/vendor-cmdline.txt"
+
+# ---------------------------------------------------------------- 4. vendor-ramdisk-a52.cpio.lz4
+log "building vendor-ramdisk-a52.cpio.lz4 for $KREL"
+RD="$ST/rd"
+LM="$RD/lib/modules"
+mkdir -p "$LM"
+
+# Blocked test/dangerous modules (never shipped in real boot)
+BLOCK_RE='^(testguard|hhwdt|seaprobe|a52susp|qcom-dload-mode|gh_virt_wdt|qcom_wdt_core|tz_log_dlkm|phy-msm-ssusb-qmp)\.ko$'
+
+# Build an index of all built .ko files (dist GKI/soc-repo first, then OOT driver trees)
+declare -A KO_MAP=()
+index_ko() {
+  local root="$1"
+  [ -d "$root" ] || return 0
+  while IFS= read -r f; do
+    local base
+    base="$(basename "$f")"
+    [[ -n "${KO_MAP[$base]+x}" ]] || KO_MAP["$base"]="$f"
+  done < <(find "$root" -type f -name '*.ko' | LC_ALL=C sort)
+}
+
+index_ko "$DIST_DIR/lib/modules"
+if [ "$VARIANT" = "6.18-ack" ]; then
+  index_ko "$WORK_DIR/bsp618/src/drivers612"
+  index_ko "$WORK_DIR/bsp618/src/samsung612"
+  index_ko "$WORK_DIR/bsp618/src/bsp612/soc-repo-staging"
+else
+  index_ko "$WORK_DIR/drivers612"
+  index_ko "$WORK_DIR/samsung612"
+  index_ko "$WORK_DIR/bsp612/soc-repo-staging"
+fi
+
+# Collect load order:
+#   a) first-stage.a52sxq.list (core UFS/USB/PMIC/clocks/cpufreq/sched-walt)
+#   b) stage load lists committed in bsp618/android/stage-618/*/load.list
+#   c) modem stage load lists in drivers612/modem/stages/*/load.list
+LOAD_RAW="$ST/load.raw"
+: > "$LOAD_RAW"
+
+if [ -f "$DIST_DIR/first-stage.a52sxq.list" ]; then
+  sed -n 's/[[:space:]]*#.*$//; /^[[:space:]]*$/d; p' "$DIST_DIR/first-stage.a52sxq.list" \
+    | while read -r entry; do basename "${entry%% *}"; done >> "$LOAD_RAW"
+fi
+
+# Stage order matching tested Android boot flow
+STAGE_ORDER="debug secure display kgsl kgsl2 dcvs cpufreq i2c nfc touch fingerprint power powerpd vibrator camera dsp wlanb audio wlan"
+for s in $STAGE_ORDER; do
+  lf="$WORK_DIR/bsp618/android/stage-618/$s/load.list"
+  [ -f "$lf" ] || continue
+  while IFS= read -r line; do
+    line="${line%%#*}"
+    line="${line%%&*}"
+    tok="$(echo "$line" | awk '{print $1}')"
+    [ -n "$tok" ] || continue
+    # Strip optional NN- numeric sorting prefix (e.g. 01-foo.ko -> foo.ko)
+    tok="$(echo "$tok" | sed -E 's/^[0-9]+-//')"
+    [[ "$tok" == *.ko ]] || continue
+    echo "$tok" >> "$LOAD_RAW"
+  done < "$lf"
+done
+
+for mdir in modem radio therm; do
+  lf="$WORK_DIR/drivers612/modem/stages/$mdir/load.list"
+  [ -f "$lf" ] || continue
+  while IFS= read -r line; do
+    line="${line%%#*}"
+    tok="$(echo "$line" | awk '{print $1}')"
+    [ -n "$tok" ] || continue
+    [[ "$tok" == *.ko ]] || continue
+    echo "$tok" >> "$LOAD_RAW"
+  done < "$lf"
+done
+
+# Always include sdhci/cqhci/eud/phy-generic if built
+for extra in eud.ko phy-generic.ko qcom-cpufreq-hw.ko cqhci.ko sdhci-msm.ko; do
+  echo "$extra" >> "$LOAD_RAW"
+done
+
+# Deduplicate preserving order, copy found .ko files, drop blocked modules
+MISSING=0
+COPIED=0
+: > "$LM/modules.load"
+declare -A SEEN=()
+while IFS= read -r ko; do
+  [ -n "$ko" ] || continue
+  [[ "$ko" =~ $BLOCK_RE ]] && continue
+  [[ -n "${SEEN[$ko]+x}" ]] && continue
+  SEEN["$ko"]=1
+  if [ -n "${KO_MAP[$ko]+x}" ]; then
+    cp -f "${KO_MAP[$ko]}" "$LM/$ko"
+    echo "$ko" >> "$LM/modules.load"
+    COPIED=$((COPIED + 1))
+  else
+    echo "missing: $ko" >> "$LOGS_DIR/ramdisk-missing.log"
+    MISSING=$((MISSING + 1))
+  fi
+done < "$LOAD_RAW"
+
+cp "$LM/modules.load" "$LM/modules.load.recovery"
+log "ramdisk modules: $COPIED copied, $MISSING not found (see logs/ramdisk-missing.log)"
+[ "$COPIED" -gt 0 ] || { echo "ERROR: 0 modules copied into vendor ramdisk!" >&2; exit 1; }
+
+# Run depmod in a temp staging root so modules.dep/alias/softdep use flat /lib/modules paths
+DEP_ROOT="$ST/deproot"
+mkdir -p "$DEP_ROOT/lib/modules/$KREL"
+cp "$LM"/*.ko "$DEP_ROOT/lib/modules/$KREL/"
+if [ -f "$SYS_MAP" ]; then
+  depmod -b "$DEP_ROOT" -F "$SYS_MAP" -e "$KREL" > "$LOGS_DIR/ramdisk-depmod.log" 2>&1 || true
+else
+  depmod -b "$DEP_ROOT" "$KREL" > "$LOGS_DIR/ramdisk-depmod.log" 2>&1 || true
+fi
+for f in modules.dep modules.alias modules.softdep; do
+  if [ -f "$DEP_ROOT/lib/modules/$KREL/$f" ]; then
+    cp "$DEP_ROOT/lib/modules/$KREL/$f" "$LM/$f"
+  else
+    : > "$LM/$f"
+  fi
+done
+
+# Pack as Android-compatible LZ4 legacy stream
+(
+  cd "$RD"
+  find . -mindepth 1 | LC_ALL=C sort | cpio --quiet -o -H newc
+) | lz4 -l -12 --favor-decSpeed - "$PARTS_OUT/vendor-ramdisk-a52.cpio.lz4"
+
+# Sanity checks & GitHub file size limit guard (< 95 MiB)
+for f in vendor_boot.dtb vendor-cmdline.txt vendor-ramdisk-a52.cpio.lz4 dtbo.raw; do
+  [ -s "$PARTS_OUT/$f" ] || { echo "ERROR: generated $f is missing or empty" >&2; exit 1; }
+  sz="$(stat -c %s "$PARTS_OUT/$f")"
+  log "  $f: $sz bytes"
+  [ "$sz" -lt 99614720 ] || { echo "ERROR: $f exceeds 95 MiB GitHub limit ($sz bytes)" >&2; exit 1; }
+done
+
+log "done generating all 4 parts"

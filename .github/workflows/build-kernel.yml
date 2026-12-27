@@ -44,7 +44,7 @@ on:
         default: 'infinity-x'
         type: string
       packaging_mode:
-        description: 'Packaging mode: auto (repack when ROM images exist), zip-required (fail without full zip), artifacts-only'
+        description: 'Packaging mode: auto (build zip + repack if ROM images exist), zip-required, artifacts-only'
         required: false
         default: 'auto'
         type: choice
@@ -52,6 +52,11 @@ on:
           - auto
           - zip-required
           - artifacts-only
+      force_rebuild_parts:
+        description: 'Force rebuild & re-commit vendor_boot/dtbo parts even if cached hash matches'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -84,10 +89,10 @@ jobs:
               return os.environ.get(name, "").lower() == "true"
 
           all_variants = [
-              {"variant": "6.12-bsp",       "clang_key": "r547379-rust182",        "kfamily": "6.12"},
-              {"variant": "6.18-ack",       "clang_key": "r596125-r584948b-rust191","kfamily": "6.18"},
-              {"variant": "6.12.97-plain",  "clang_key": "r547379-rust182",        "kfamily": "6.12.97"},
-              {"variant": "6.12.97-susfs",  "clang_key": "r547379-rust182",        "kfamily": "6.12.97"},
+              {"variant": "6.12-bsp",      "clang_key": "r547379-rust182",         "kfamily": "6.12"},
+              {"variant": "6.18-ack",      "clang_key": "r596125-r584948b-rust191","kfamily": "6.18"},
+              {"variant": "6.12.97-plain", "clang_key": "r547379-rust182",         "kfamily": "6.12.97"},
+              {"variant": "6.12.97-susfs", "clang_key": "r547379-rust182",         "kfamily": "6.12.97"},
           ]
 
           if flag("BUILD_ALL"):
@@ -127,6 +132,7 @@ jobs:
       RESUKISU: ${{ github.workspace }}/resukisu
       HOST_TOOLS_DIR: ${{ github.workspace }}/host-tools
       OUT_DIR: ${{ github.workspace }}/release-out/${{ matrix.variant }}
+      VENDOR_PARTS_OUT_DIR: ${{ github.workspace }}/vendor-parts-out/${{ matrix.variant }}
 
     steps:
       - name: Free disk space on runner
@@ -136,7 +142,7 @@ jobs:
           sudo apt-get clean || true
           df -h /
 
-      - name: Checkout CI scripts (this workflow branch)
+      - name: Checkout CI scripts & cached generated parts (this workflow branch)
         uses: actions/checkout@v4
         with:
           path: ci-scripts
@@ -172,7 +178,7 @@ jobs:
 
       - name: Fetch required toolchains & AOSP bootimg tools
         run: |
-          chmod +x ci-scripts/ci/fetch-toolchains.sh ci-scripts/ci/build-variant.sh
+          chmod +x ci-scripts/ci/*.sh
           ci-scripts/ci/fetch-toolchains.sh "${{ matrix.variant }}"
 
       - name: Fetch ROM images (optional/configurable)
@@ -197,7 +203,6 @@ jobs:
 
           echo "Cloning ROM images from ${REPO_URL} (branch: ${ROM_BRANCH})..."
           if git clone --depth 1 --branch "$ROM_BRANCH" "$AUTH_URL" "${{ github.workspace }}/rom-images"; then
-            echo "Cloned ROM images successfully:"
             ls -lh "${{ github.workspace }}/rom-images"
             echo "ROM_IMAGES_DIR=${{ github.workspace }}/rom-images" >> "$GITHUB_ENV"
           else
@@ -205,16 +210,29 @@ jobs:
               echo "::error::Failed to clone ${REPO_URL} branch '${ROM_BRANCH}' and packaging_mode=zip-required."
               exit 1
             fi
-            echo "::warning::Could not clone ${REPO_URL} branch '${ROM_BRANCH}'. Continuing with kernel/module/DTB artifacts only."
+            echo "::warning::Could not clone ${REPO_URL} branch '${ROM_BRANCH}'. Continuing without ROM image repacking (TWRP zip will still be built)."
             echo "ROM_IMAGES_DIR=" >> "$GITHUB_ENV"
           fi
 
-      - name: Build ${{ matrix.variant }}
+      - name: Build ${{ matrix.variant }} (kernel, modules, vendor parts, TWRP zip)
+        id: build
         env:
           SOURCE_REF: ${{ inputs.source_ref || 'main' }}
           PACKAGING_MODE: ${{ inputs.packaging_mode }}
+          FORCE_REBUILD_PARTS: ${{ inputs.force_rebuild_parts }}
+          CI_DIR: ${{ github.workspace }}/ci-scripts/ci
+          CI_GENERATED_DIR: ${{ github.workspace }}/ci-scripts/ci/generated
         run: |
           ci-scripts/ci/build-variant.sh "${{ matrix.variant }}"
+
+      - name: Upload rebuilt vendor parts for commit-parts job
+        if: steps.build.outputs.parts_updated == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: vendor-parts-${{ matrix.variant }}
+          path: ${{ env.VENDOR_PARTS_OUT_DIR }}
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Write job summary
         if: always()
@@ -224,6 +242,7 @@ jobs:
             echo "- Source ref: \`${{ inputs.source_ref || 'main' }}\`"
             echo "- ROM images: \`${{ inputs.rom_images_repo || '(none)' }}\` @ \`${{ inputs.rom_images_branch || 'infinity-x' }}\`"
             echo "- Packaging mode: \`${{ inputs.packaging_mode }}\`"
+            echo "- Vendor parts rebuilt: \`${{ steps.build.outputs.parts_updated || 'false' }}\`"
             if [ -f "${OUT_DIR}/BUILD-SUMMARY.txt" ]; then
               echo ""
               echo '```text'
@@ -240,3 +259,71 @@ jobs:
           path: ${{ env.OUT_DIR }}
           if-no-files-found: warn
           retention-days: 14
+
+  commit-parts:
+    name: Commit updated vendor parts to ci-build
+    needs: build
+    if: always()
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout workflow branch (ci-build)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 1
+
+      - name: Download any rebuilt vendor-parts artifacts
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: vendor-parts-*
+          path: downloaded-parts
+
+      - name: Copy updated parts & push to ci-build
+        run: |
+          set -euo pipefail
+          if [ ! -d downloaded-parts ] || [ -z "$(ls -A downloaded-parts 2>/dev/null)" ]; then
+            echo "No vendor parts needed rebuilding; nothing to commit."
+            exit 0
+          fi
+
+          UPDATED=()
+          for dir in downloaded-parts/vendor-parts-*; do
+            [ -d "$dir" ] || continue
+            variant="$(basename "$dir")"
+            variant="${variant#vendor-parts-}"
+            mkdir -p "ci/generated/${variant}"
+            cp -f "$dir"/* "ci/generated/${variant}/"
+            UPDATED+=("$variant")
+          done
+
+          if [ "${#UPDATED[@]}" -eq 0 ]; then
+            echo "No vendor-parts directories found; nothing to commit."
+            exit 0
+          fi
+
+          git add ci/generated/
+          if git diff --cached --quiet; then
+            echo "Generated vendor parts are already identical to ci-build; skipping commit."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          MSG="ci(parts): update generated vendor_boot/dtbo parts (${UPDATED[*]}) [skip ci]"
+          git commit -m "$MSG"
+
+          # Retry push cleanly in case ci-build moved while building
+          BRANCH="${GITHUB_REF_NAME}"
+          for attempt in 1 2 3; do
+            if git push origin "HEAD:${BRANCH}"; then
+              echo "Pushed updated parts for: ${UPDATED[*]}"
+              exit 0
+            fi
+            echo "Push attempt $attempt failed; rebasing..."
+            git pull --rebase origin "$BRANCH"
+          done
+          echo "::error::Failed to push updated vendor parts to $BRANCH after 3 attempts."
+          exit 1

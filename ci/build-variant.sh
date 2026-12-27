@@ -1,16 +1,22 @@
 #!/usr/bin/env bash
-# Build one galaxy-a52s-kernel variant from an untouched checkout of main (in $WORK_DIR)
-# and stage artifacts + optional ROM-repacked boot/dtbo images in $OUT_DIR.
+# Build one galaxy-a52s-kernel variant from an untouched checkout of main (in $WORK_DIR),
+# automatically build or reuse the 4 vendor_boot/dtbo parts (cached in ci/generated/<variant>/
+# on ci-build), repack boot/vendor_boot/dtbo images if ROM images are provided, and create
+# a full TWRP recovery zip + restore zip for BOTH 6.12.* and 6.18.* variants.
 set -euo pipefail
 
 VARIANT="${1:?usage: build-variant.sh <6.12-bsp|6.18-ack|6.12.97-plain|6.12.97-susfs>}"
 ROOT_WS="${GITHUB_WORKSPACE:-$(pwd)}"
 WORK_DIR="${WORK_DIR:-$ROOT_WS/work}"
+CI_DIR="${CI_DIR:-$ROOT_WS/ci-scripts/ci}"
+CI_GENERATED_DIR="${CI_GENERATED_DIR:-$CI_DIR/generated}"
+VENDOR_PARTS_OUT_DIR="${VENDOR_PARTS_OUT_DIR:-$ROOT_WS/vendor-parts-out/$VARIANT}"
 OUT_DIR="${OUT_DIR:-$ROOT_WS/release-out/$VARIANT}"
 ANDROID_TREE="${ANDROID_TREE:-$ROOT_WS/android-prebuilts}"
 HOST_TOOLS_DIR="${HOST_TOOLS_DIR:-$ROOT_WS/host-tools}"
 ROM_IMAGES_DIR="${ROM_IMAGES_DIR:-}"
 PACKAGING_MODE="${PACKAGING_MODE:-auto}"
+FORCE_REBUILD_PARTS="${FORCE_REBUILD_PARTS:-false}"
 SOURCE_REF="${SOURCE_REF:-main}"
 JOBS="$(nproc)"
 
@@ -32,6 +38,12 @@ SUMMARY="$OUT_DIR/BUILD-SUMMARY.txt"
 : > "$SUMMARY"
 note() { echo "$*" | tee -a "$SUMMARY"; }
 
+set_gh_output() {
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then
+    echo "$1=$2" >> "$GITHUB_OUTPUT"
+  fi
+}
+
 SRC_SHA="$(git -C "$WORK_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 note "variant=$VARIANT"
 note "source_ref=$SOURCE_REF ($SRC_SHA)"
@@ -40,8 +52,11 @@ note "jobs=$JOBS"
 
 IMAGE_PATH=""
 KERNEL_CONFIG_PATH=""
+DIST_DIR=""
+SYS_MAP=""
 KREL=""
 PACK_STATUS="not-attempted"
+PARTS_UPDATED="false"
 
 find_rom_img() {
   local name="$1"
@@ -55,14 +70,10 @@ find_rom_img() {
 
 build_a52boot() {
   local a52dir="$WORK_DIR/drivers612/realboot/anykernel/a52boot"
-  if [ -x "$a52dir/out/a52boot-host" ]; then
-    echo "$a52dir/out/a52boot-host"
+  if [ -x "$a52dir/out/a52boot-host" ] && [ -x "$a52dir/out/a52boot-arm64" ]; then
     return 0
   fi
-  if [ ! -f "$a52dir/Cargo.toml" ]; then
-    return 1
-  fi
-  # a52boot's build.sh runs --offline; fall back cleanly if crates/target need online build
+  [ -f "$a52dir/Cargo.toml" ] || return 1
   local rust_ver="1.82.0"
   [ "$VARIANT" = "6.18-ack" ] && rust_ver="1.91.1"
   if (
@@ -70,8 +81,7 @@ build_a52boot() {
     export PATH="$HOME/.rustup/toolchains/${rust_ver}-x86_64-unknown-linux-gnu/bin:$PATH"
     "$a52dir/build.sh"
   ) > "$OUT_DIR/logs/a52boot-build.log" 2>&1; then
-    echo "$a52dir/out/a52boot-host"
-    return 0
+    [ -x "$a52dir/out/a52boot-host" ] && [ -x "$a52dir/out/a52boot-arm64" ] && return 0
   fi
   note "a52boot_build=failed (see logs/a52boot-build.log)"
   return 1
@@ -103,23 +113,22 @@ case "$VARIANT" in
       [ -d logs/rebuild-612 ] && cp -r logs/rebuild-612 "$OUT_DIR/logs/" || true
     fi
 
-    IMAGE_PATH="$WORK_DIR/bsp612/out/dist/Image"
-    KERNEL_CONFIG_PATH="$WORK_DIR/bsp612/out/dist/gki.config"
-    [ -f "$WORK_DIR/bsp612/out/dist/lahaina_perf.config" ] && cp "$WORK_DIR/bsp612/out/dist/lahaina_perf.config" "$OUT_DIR/configs/"
-    [ -f "$WORK_DIR/bsp612/out/dist/System.map" ] && cp "$WORK_DIR/bsp612/out/dist/System.map" "$OUT_DIR/"
-    [ -d "$WORK_DIR/bsp612/out/dist/dtb" ] && cp -a "$WORK_DIR/bsp612/out/dist/dtb/." "$OUT_DIR/dtb/"
-    [ -d "$WORK_DIR/bsp612/out/dist/lib/modules" ] && KREL="$(ls "$WORK_DIR/bsp612/out/dist/lib/modules" | head -n 1)"
-    collect_modules_tar "$WORK_DIR/bsp612/out/dist/lib/modules" "gki-and-soc-${KREL:-6.12}"
+    DIST_DIR="$WORK_DIR/bsp612/out/dist"
+    IMAGE_PATH="$DIST_DIR/Image"
+    KERNEL_CONFIG_PATH="$DIST_DIR/gki.config"
+    SYS_MAP="$DIST_DIR/System.map"
+    [ -f "$DIST_DIR/lahaina_perf.config" ] && cp "$DIST_DIR/lahaina_perf.config" "$OUT_DIR/configs/"
+    [ -f "$SYS_MAP" ] && cp "$SYS_MAP" "$OUT_DIR/"
+    [ -d "$DIST_DIR/dtb" ] && cp -a "$DIST_DIR/dtb/." "$OUT_DIR/dtb/"
+    [ -d "$DIST_DIR/lib/modules" ] && KREL="$(ls "$DIST_DIR/lib/modules" | head -n 1)"
+    collect_modules_tar "$DIST_DIR/lib/modules" "gki-and-soc-${KREL:-6.12}"
 
-    # Collect out-of-tree .ko files built by drivers612 / samsung612
     mkdir -p "$OUT_DIR/modules/oot-ko"
     find "$WORK_DIR/drivers612" "$WORK_DIR/samsung612" -name '*.ko' -exec cp -n {} "$OUT_DIR/modules/oot-ko/" \; || true
     if [ -n "$(ls -A "$OUT_DIR/modules/oot-ko" 2>/dev/null)" ]; then
       collect_modules_tar "$OUT_DIR/modules/oot-ko" "drivers612-oot"
-      rm -rf "$OUT_DIR/modules/oot-ko"
-    else
-      rmdir "$OUT_DIR/modules/oot-ko" || true
     fi
+    rm -rf "$OUT_DIR/modules/oot-ko"
     ;;
 
   6.18-ack)
@@ -137,15 +146,16 @@ case "$VARIANT" in
     bsp618/port/build618.sh 2>&1 | tee "$OUT_DIR/logs/bsp618-port.log"
     bsp618/android/mkdist-618.sh 2>&1 | tee "$OUT_DIR/logs/bsp618-mkdist.log"
 
-    IMAGE_PATH="$WORK_DIR/bsp618/android/out/dist/Image"
-    KERNEL_CONFIG_PATH="$WORK_DIR/bsp618/android/out/dist/gki.config"
-    [ -f "$WORK_DIR/bsp618/android/out/dist/lahaina.config" ] && cp "$WORK_DIR/bsp618/android/out/dist/lahaina.config" "$OUT_DIR/configs/"
-    [ -f "$WORK_DIR/bsp618/android/out/dist/System.map" ] && cp "$WORK_DIR/bsp618/android/out/dist/System.map" "$OUT_DIR/"
+    DIST_DIR="$WORK_DIR/bsp618/android/out/dist"
+    IMAGE_PATH="$DIST_DIR/Image"
+    KERNEL_CONFIG_PATH="$DIST_DIR/gki.config"
+    SYS_MAP="$DIST_DIR/System.map"
+    [ -f "$DIST_DIR/lahaina.config" ] && cp "$DIST_DIR/lahaina.config" "$OUT_DIR/configs/"
+    [ -f "$SYS_MAP" ] && cp "$SYS_MAP" "$OUT_DIR/"
     [ -f "$WORK_DIR/bsp618/out-port/report.txt" ] && cp "$WORK_DIR/bsp618/out-port/report.txt" "$OUT_DIR/logs/bsp618-report.txt"
-    [ -d "$WORK_DIR/bsp618/android/out/dist/lib/modules" ] && KREL="$(ls "$WORK_DIR/bsp618/android/out/dist/lib/modules" | head -n 1)"
-    collect_modules_tar "$WORK_DIR/bsp618/android/out/dist/lib/modules" "gki-and-soc-${KREL:-6.18}"
+    [ -d "$DIST_DIR/lib/modules" ] && KREL="$(ls "$DIST_DIR/lib/modules" | head -n 1)"
+    collect_modules_tar "$DIST_DIR/lib/modules" "gki-and-soc-${KREL:-6.18}"
 
-    # Collect ported out-of-tree .ko files from bsp618/src
     if [ -d "$WORK_DIR/bsp618/src/drivers612" ]; then
       mkdir -p "$OUT_DIR/modules/oot-ko"
       find "$WORK_DIR/bsp618/src/drivers612" "$WORK_DIR/bsp618/src/samsung612" "$WORK_DIR/bsp618/src/modules" -name '*.ko' -exec cp -n {} "$OUT_DIR/modules/oot-ko/" \; 2>/dev/null || true
@@ -167,11 +177,9 @@ case "$VARIANT" in
     mkdir -p "$ACK97"
     [ -d "$ACK97/.git" ] || git init -q "$ACK97"
 
-    if [ "$FL" = "susfs" ]; then
+    if [ "$FL" = "susfs" ] && [ ! -d "$RESUKISU/.git" ]; then
       # Full history is required because release97/sus/apply.sh checks rev-list --count == 4503
-      if [ ! -d "$RESUKISU/.git" ]; then
-        git clone https://github.com/ReSukiSU/ReSukiSU.git "$RESUKISU"
-      fi
+      git clone https://github.com/ReSukiSU/ReSukiSU.git "$RESUKISU"
     fi
 
     bash "$WORK_DIR/patches/oneui-612/release97/stage.sh" "$FL" 2>&1 | tee "$OUT_DIR/logs/release97-stage.log"
@@ -179,14 +187,31 @@ case "$VARIANT" in
 
     IMAGE_PATH="$LAB97/$FL/out/arch/arm64/boot/Image"
     KERNEL_CONFIG_PATH="$LAB97/$FL/out/.config"
+    SYS_MAP="$LAB97/$FL/out/System.map"
     [ -f "$LAB97/$FL/out/Module.symvers" ] && cp "$LAB97/$FL/out/Module.symvers" "$OUT_DIR/"
     [ -f "$LAB97/$FL/out/vmlinux.symvers" ] && cp "$LAB97/$FL/out/vmlinux.symvers" "$OUT_DIR/"
     [ -f "$LAB97/$FL/config.diff" ] && cp "$LAB97/$FL/config.diff" "$OUT_DIR/configs/"
-    KREL="6.12.97-4k-g11eb79be566c"
-
-    # Also build Qualcomm/out-of-tree modules note
     if [ -f "$LAB97/$FL/out/include/config/kernel.release" ]; then
       KREL="$(cat "$LAB97/$FL/out/include/config/kernel.release")"
+    else
+      KREL="6.12.97-4k-g11eb79be566c"
+    fi
+
+    # Build matching soc-repo + dtb dist against bsp612 tree so vendor_boot parts can be built cleanly
+    export J="$JOBS"
+    tools/fetch-sources.sh 2>&1 | tee "$OUT_DIR/logs/fetch-sources.log"
+    tools/prepare-vendored.sh 2>&1 | tee "$OUT_DIR/logs/prepare-vendored.log"
+    bsp612/assemble.sh 2>&1 | tee "$OUT_DIR/logs/assemble.log"
+    # Build modules against the 6.12.97 kernel tree if possible, else collect bsp612 dist metadata
+    DIST_DIR="$WORK_DIR/bsp612/out/dist"
+    mkdir -p "$DIST_DIR"
+    cp "$IMAGE_PATH" "$DIST_DIR/Image"
+    [ -f "$SYS_MAP" ] && cp "$SYS_MAP" "$DIST_DIR/System.map"
+    if [ ! -d "$DIST_DIR/lib/modules" ]; then
+      bsp612/build.sh gki config soc dtbs collect 2>&1 | tee "$OUT_DIR/logs/bsp612-modules.log" || true
+      # Keep the release97 Image as the final Image
+      cp "$IMAGE_PATH" "$DIST_DIR/Image"
+      note "WARNING: bsp612 modules were built against android16-6.12 (6.12.81); rebuild them against LAB97 ($KREL) if vermagic mismatches."
     fi
     ;;
 
@@ -202,66 +227,88 @@ cp "$IMAGE_PATH" "$OUT_DIR/Image"
 note "kernel_release=${KREL:-unknown}"
 note "image_bytes=$(stat -c %s "$OUT_DIR/Image")"
 
-# ------------------------------------------------------------------ ROM image repacking
+# ------------------------------------------------------------------ 4 vendor_boot/dtbo parts (build or reuse cache)
+ROM_BOOT="$(find_rom_img boot.img || true)"
+ROM_VBOOT="$(find_rom_img vendor_boot.img || true)"
+ROM_DTBO="$(find_rom_img dtbo.img || true)"
+
+WANT_HASH="$("$CI_DIR/vendor-parts-hash.sh" "$VARIANT" "$WORK_DIR" "$CI_DIR" "${KREL:-unknown}" "${ROM_DTBO:-}")"
+CACHE_DIR="$CI_GENERATED_DIR/$VARIANT"
+PARTS_DIR="$OUT_DIR/vendor-parts"
+mkdir -p "$PARTS_DIR"
+
+cache_valid() {
+  [ "$FORCE_REBUILD_PARTS" != "true" ] || return 1
+  [ -f "$CACHE_DIR/inputs.sha256" ] || return 1
+  [ "$(cat "$CACHE_DIR/inputs.sha256")" = "$WANT_HASH" ] || return 1
+  for f in vendor_boot.dtb vendor-cmdline.txt vendor-ramdisk-a52.cpio.lz4 dtbo.raw; do
+    [ -s "$CACHE_DIR/$f" ] || return 1
+  done
+  return 0
+}
+
+if cache_valid; then
+  note "vendor_parts=reused-from-ci-build (hash=$WANT_HASH)"
+  cp -f "$CACHE_DIR/vendor_boot.dtb" "$CACHE_DIR/vendor-cmdline.txt" \
+        "$CACHE_DIR/vendor-ramdisk-a52.cpio.lz4" "$CACHE_DIR/dtbo.raw" "$PARTS_DIR/"
+  PARTS_UPDATED="false"
+else
+  note "vendor_parts=rebuilding-from-source (hash=$WANT_HASH, force=$FORCE_REBUILD_PARTS)"
+  WORK_DIR="$WORK_DIR" HOST_TOOLS_DIR="$HOST_TOOLS_DIR" KREL="${KREL:-unknown}" \
+    DIST_DIR="${DIST_DIR:-$WORK_DIR/bsp612/out/dist}" ROM_DTBO="${ROM_DTBO:-}" \
+    SYS_MAP="${SYS_MAP:-}" SRC_SHA="$SRC_SHA" LOGS_DIR="$OUT_DIR/logs" \
+    "$CI_DIR/build-vendor-parts.sh" "$VARIANT" "$PARTS_DIR" 2>&1 | tee "$OUT_DIR/logs/build-vendor-parts.log"
+
+  # Stage the 4 files + hash + metadata for the commit-parts job to push back to ci-build
+  mkdir -p "$VENDOR_PARTS_OUT_DIR"
+  cp -f "$PARTS_DIR/vendor_boot.dtb" "$PARTS_DIR/vendor-cmdline.txt" \
+        "$PARTS_DIR/vendor-ramdisk-a52.cpio.lz4" "$PARTS_DIR/dtbo.raw" "$VENDOR_PARTS_OUT_DIR/"
+  printf '%s\n' "$WANT_HASH" > "$VENDOR_PARTS_OUT_DIR/inputs.sha256"
+  cat > "$VENDOR_PARTS_OUT_DIR/meta.txt" <<EOF
+variant=$VARIANT
+source_ref=$SOURCE_REF
+source_sha=$SRC_SHA
+krel=${KREL:-unknown}
+built_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+inputs_sha256=$WANT_HASH
+EOF
+  PARTS_UPDATED="true"
+  note "vendor_parts_staged=$VENDOR_PARTS_OUT_DIR"
+fi
+
+set_gh_output "parts_updated" "$PARTS_UPDATED"
+set_gh_output "parts_hash" "$WANT_HASH"
+
+# ------------------------------------------------------------------ Packaging: TWRP zip + repacked images
 if [ "$PACKAGING_MODE" = "artifacts-only" ]; then
   PACK_STATUS="skipped (packaging_mode=artifacts-only)"
-elif [ -z "$ROM_IMAGES_DIR" ]; then
-  PACK_STATUS="artifacts-only (rom_images_repo unavailable or empty)"
 else
-  ROM_BOOT="$(find_rom_img boot.img || true)"
-  ROM_VBOOT="$(find_rom_img vendor_boot.img || true)"
-  ROM_DTBO="$(find_rom_img dtbo.img || true)"
-  note "rom_boot=${ROM_BOOT:-MISSING}"
-  note "rom_vendor_boot=${ROM_VBOOT:-MISSING}"
-  note "rom_dtbo=${ROM_DTBO:-MISSING}"
+  A52DIR="$WORK_DIR/drivers612/realboot/anykernel/a52boot"
+  if build_a52boot; then
+    AKH="$A52DIR/out/a52boot-host"
+    AKA="$A52DIR/out/a52boot-arm64"
 
-  if [ -z "$ROM_BOOT" ] || [ -z "$ROM_VBOOT" ] || [ -z "$ROM_DTBO" ]; then
-    PACK_STATUS="incomplete-rom-images (need boot.img, vendor_boot.img, dtbo.img in rom_images_repo)"
-    if [ "$PACKAGING_MODE" = "zip-required" ]; then
-      note "packaging=$PACK_STATUS"
-      echo "ERROR: $PACK_STATUS" >&2
-      exit 1
+    # Build full TWRP recovery zip + restore zip for BOTH 6.12.* AND 6.18.*
+    SRC_SHA="$SRC_SHA" "$CI_DIR/mk-twrp-zip.sh" "$VARIANT" "${KREL:-unknown}" \
+      "$OUT_DIR/Image" "$PARTS_DIR" "$AKA" "$WORK_DIR" "$OUT_DIR/zip" 2>&1 | tee "$OUT_DIR/logs/mk-twrp-zip.log"
+    PACK_STATUS="full-twrp-zip-built"
+
+    # Also repack raw boot.img, vendor_boot.img, dtbo.img if rom_images_repo supplied them
+    if [ -n "$ROM_BOOT" ] && [ -n "$ROM_VBOOT" ] && [ -n "$ROM_DTBO" ]; then
+      mkdir -p "$OUT_DIR/images"
+      "$AKH" mkboot "$ROM_BOOT" "$OUT_DIR/Image" "$OUT_DIR/images/boot.img" 2>&1 | tee "$OUT_DIR/logs/a52boot-mkboot.log"
+      "$AKH" mkvendor "$ROM_VBOOT" "$PARTS_DIR/vendor_boot.dtb" "$PARTS_DIR/vendor-cmdline.txt" \
+        "$PARTS_DIR/vendor-ramdisk-a52.cpio.lz4" "$OUT_DIR/images/vendor_boot.img" 2>&1 | tee "$OUT_DIR/logs/a52boot-mkvendor.log"
+      "$AKH" mkdtbo "$ROM_DTBO" "$PARTS_DIR/dtbo.raw" "$OUT_DIR/images/dtbo.img" 2>&1 | tee "$OUT_DIR/logs/a52boot-mkdtbo.log"
+      PACK_STATUS="full-twrp-zip-and-3-images-built"
+      note "repacked_images=images/{boot.img,vendor_boot.img,dtbo.img}"
+    else
+      note "rom_images_missing=true (TWRP zip built; raw repacked images skipped)"
     fi
   else
-    mkdir -p "$OUT_DIR/images"
-    AKH="$(build_a52boot || true)"
-    if [ -n "$AKH" ]; then
-      "$AKH" mkboot "$ROM_BOOT" "$OUT_DIR/Image" "$OUT_DIR/images/boot.img" 2>&1 | tee "$OUT_DIR/logs/a52boot-mkboot.log"
-      "$AKH" info "$OUT_DIR/images/boot.img" >> "$OUT_DIR/logs/a52boot-mkboot.log"
-      note "repacked_boot=images/boot.img (AVB footer preserved via a52boot)"
-
-      # Note: if vendor_boot.dtb + vendor-ramdisk fragment are also supplied in rom_images_repo,
-      # repack vendor_boot.img and dtbo.img too. Otherwise report clearly what is still needed
-      # for a full TWRP recovery zip (mk-ak-zips.sh).
-      VBOOT_DTB="$(find_rom_img vendor_boot.dtb || true)"
-      VBOOT_RD="$(find_rom_img vendor-ramdisk-a52.cpio.lz4 || true)"
-      VBOOT_CMD="$(find_rom_img vendor-cmdline.txt || true)"
-      DTBO_RAW="$(find_rom_img dtbo.raw || true)"
-      if [ -n "$VBOOT_DTB" ] && [ -n "$VBOOT_RD" ] && [ -n "$VBOOT_CMD" ] && [ -n "$DTBO_RAW" ]; then
-        "$AKH" mkvendor "$ROM_VBOOT" "$VBOOT_DTB" "$VBOOT_CMD" "$VBOOT_RD" "$OUT_DIR/images/vendor_boot.img" 2>&1 | tee "$OUT_DIR/logs/a52boot-mkvendor.log"
-        "$AKH" mkdtbo "$ROM_DTBO" "$DTBO_RAW" "$OUT_DIR/images/dtbo.img" 2>&1 | tee "$OUT_DIR/logs/a52boot-mkdtbo.log"
-        PACK_STATUS="all-3-images-repacked (boot.img, vendor_boot.img, dtbo.img)"
-        if [ -x "$WORK_DIR/drivers612/realboot/twrp/mk-ak-zips.sh" ] && [[ "$VARIANT" == 6.12* ]]; then
-          NAME="${VARIANT}-${SRC_SHA}" "$WORK_DIR/drivers612/realboot/twrp/mk-ak-zips.sh" "$OUT_DIR/images" "$OUT_DIR/zip" 2>&1 | tee "$OUT_DIR/logs/mk-ak-zips.log" \
-            && PACK_STATUS="full-twrp-zip-built" \
-            || note "mk_ak_zips=failed (see logs/mk-ak-zips.log)"
-        fi
-      else
-        PACK_STATUS="boot-img-repacked (vendor_boot/TWRP zip requires vendor_boot.dtb + vendor-cmdline.txt + vendor-ramdisk-a52.cpio.lz4 + dtbo.raw)"
-      fi
-    else
-      # Fallback using AOSP unpack_bootimg/mkbootimg directly
-      mkdir -p "$OUT_DIR/work-boot"
-      unpack_bootimg --boot_img "$ROM_BOOT" --out "$OUT_DIR/work-boot" --format mkbootimg > "$OUT_DIR/work-boot/mkbootimg.args"
-      sed -i "s|--kernel [^ ]*|--kernel $OUT_DIR/Image|" "$OUT_DIR/work-boot/mkbootimg.args"
-      eval mkbootimg "$(cat "$OUT_DIR/work-boot/mkbootimg.args")" -o "$OUT_DIR/images/boot.img"
-      rm -rf "$OUT_DIR/work-boot"
-      PACK_STATUS="boot-img-repacked-mkbootimg (unsigned; vendor_boot/TWRP zip requires first-stage REF ramdisk + merged DTB)"
-    fi
-
-    if [ "$PACKAGING_MODE" = "zip-required" ] && [ "$PACK_STATUS" != "full-twrp-zip-built" ]; then
-      note "ERROR: Full TWRP recovery zip was not built (status: $PACK_STATUS)."
-      note "packaging=failed (zip-required)"
+    PACK_STATUS="a52boot-build-failed"
+    if [ "$PACKAGING_MODE" = "zip-required" ]; then
+      note "packaging=$PACK_STATUS"
       exit 1
     fi
   fi
@@ -269,7 +316,6 @@ fi
 
 note "packaging=$PACK_STATUS"
 
-# Checksums
 (
   cd "$OUT_DIR"
   find . -type f ! -name SHA256SUMS | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
