@@ -1,0 +1,242 @@
+name: Build Galaxy A52s Kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_all:
+        description: 'Build ALL 4 variants (overrides individual checkboxes below)'
+        required: false
+        default: false
+        type: boolean
+      build_612_bsp:
+        description: 'Build 6.12.81 BSP (android16-6.12, pure GKI 2.0)'
+        required: false
+        default: true
+        type: boolean
+      build_618_ack:
+        description: 'Build 6.18.33 ACK (android17-6.18 forward-port)'
+        required: false
+        default: true
+        type: boolean
+      build_612_97_plain:
+        description: 'Build 6.12.97 One UI 9 (plain, patched Image)'
+        required: false
+        default: false
+        type: boolean
+      build_612_97_susfs:
+        description: 'Build 6.12.97 One UI 9 (ReSukiSU + SUSFS, patched Image)'
+        required: false
+        default: false
+        type: boolean
+      source_ref:
+        description: 'Branch, tag, or SHA containing upstream kernel sources (keep main untouched)'
+        required: false
+        default: 'main'
+        type: string
+      rom_images_repo:
+        description: 'Git repo URL with ROM boot.img, vendor_boot.img, dtbo.img (leave empty to skip)'
+        required: false
+        default: 'https://github.com/Astreele/rom-images'
+        type: string
+      rom_images_branch:
+        description: 'Branch in rom_images_repo to pull images from'
+        required: false
+        default: 'infinity-x'
+        type: string
+      packaging_mode:
+        description: 'Packaging mode: auto (repack when ROM images exist), zip-required (fail without full zip), artifacts-only'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - zip-required
+          - artifacts-only
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-kernel-${{ inputs.source_ref || 'main' }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Select variants
+    runs-on: ubuntu-22.04
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      count: ${{ steps.select.outputs.count }}
+    steps:
+      - name: Compute build matrix
+        id: select
+        env:
+          BUILD_ALL: ${{ inputs.build_all }}
+          BUILD_612_BSP: ${{ inputs.build_612_bsp }}
+          BUILD_618_ACK: ${{ inputs.build_618_ack }}
+          BUILD_612_97_PLAIN: ${{ inputs.build_612_97_plain }}
+          BUILD_612_97_SUSFS: ${{ inputs.build_612_97_susfs }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+
+          def flag(name):
+              return os.environ.get(name, "").lower() == "true"
+
+          all_variants = [
+              {"variant": "6.12-bsp",       "clang_key": "r547379-rust182",        "kfamily": "6.12"},
+              {"variant": "6.18-ack",       "clang_key": "r596125-r584948b-rust191","kfamily": "6.18"},
+              {"variant": "6.12.97-plain",  "clang_key": "r547379-rust182",        "kfamily": "6.12.97"},
+              {"variant": "6.12.97-susfs",  "clang_key": "r547379-rust182",        "kfamily": "6.12.97"},
+          ]
+
+          if flag("BUILD_ALL"):
+              selected = all_variants
+          else:
+              wanted = []
+              if flag("BUILD_612_BSP"):      wanted.append("6.12-bsp")
+              if flag("BUILD_618_ACK"):      wanted.append("6.18-ack")
+              if flag("BUILD_612_97_PLAIN"): wanted.append("6.12.97-plain")
+              if flag("BUILD_612_97_SUSFS"): wanted.append("6.12.97-susfs")
+              selected = [v for v in all_variants if v["variant"] in wanted]
+
+          if not selected:
+              raise SystemExit("ERROR: No kernel variants selected. Enable build_all or at least one variant checkbox.")
+
+          matrix = {"include": selected}
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write(f"matrix={json.dumps(matrix)}\n")
+              fh.write(f"count={len(selected)}\n")
+
+          print("Selected variants:", ", ".join(v["variant"] for v in selected))
+          PY
+
+  build:
+    name: Build ${{ matrix.variant }}
+    needs: prepare
+    runs-on: ubuntu-22.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
+
+    env:
+      ANDROID_TREE: ${{ github.workspace }}/android-prebuilts
+      LAB97: ${{ github.workspace }}/lab97
+      ACK97: ${{ github.workspace }}/ack97
+      RESUKISU: ${{ github.workspace }}/resukisu
+      HOST_TOOLS_DIR: ${{ github.workspace }}/host-tools
+      OUT_DIR: ${{ github.workspace }}/release-out/${{ matrix.variant }}
+
+    steps:
+      - name: Free disk space on runner
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/graalvm /usr/local/share/chromium /usr/local/lib/node_modules || true
+          sudo apt-get clean || true
+          df -h /
+
+      - name: Checkout CI scripts (this workflow branch)
+        uses: actions/checkout@v4
+        with:
+          path: ci-scripts
+          ref: ${{ github.ref }}
+          fetch-depth: 1
+
+      - name: Checkout kernel sources (${{ inputs.source_ref || 'main' }})
+        uses: actions/checkout@v4
+        with:
+          path: work
+          ref: ${{ inputs.source_ref || 'main' }}
+          fetch-depth: 1
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ca-certificates cpio curl \
+            device-tree-compiler dwarves flex git jq kmod \
+            libelf-dev libncurses-dev libssl-dev lz4 python3 \
+            rsync tar unzip xz-utils zip zstd
+
+      - name: Cache toolchains (${{ matrix.clang_key }})
+        id: cache-tc
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ github.workspace }}/android-prebuilts/prebuilts
+            ${{ github.workspace }}/host-tools
+            ~/.rustup/toolchains
+            ~/.cargo/bin
+          key: tc-${{ runner.os }}-${{ matrix.clang_key }}-v1
+
+      - name: Fetch required toolchains & AOSP bootimg tools
+        run: |
+          chmod +x ci-scripts/ci/fetch-toolchains.sh ci-scripts/ci/build-variant.sh
+          ci-scripts/ci/fetch-toolchains.sh "${{ matrix.variant }}"
+
+      - name: Fetch ROM images (optional/configurable)
+        if: inputs.packaging_mode != 'artifacts-only' && inputs.rom_images_repo != ''
+        env:
+          ROM_REPO: ${{ inputs.rom_images_repo }}
+          ROM_BRANCH: ${{ inputs.rom_images_branch || 'infinity-x' }}
+          PACKAGING_MODE: ${{ inputs.packaging_mode }}
+          ROM_IMAGES_TOKEN: ${{ secrets.ROM_IMAGES_TOKEN }}
+        run: |
+          set -euo pipefail
+          REPO_URL="${ROM_REPO%/}"
+          case "$REPO_URL" in
+            *.git) ;;
+            *) REPO_URL="${REPO_URL}.git" ;;
+          esac
+          if [[ -n "${ROM_IMAGES_TOKEN:-}" && "$REPO_URL" == https://github.com/* ]]; then
+            AUTH_URL="https://x-access-token:${ROM_IMAGES_TOKEN}@${REPO_URL#https://}"
+          else
+            AUTH_URL="$REPO_URL"
+          fi
+
+          echo "Cloning ROM images from ${REPO_URL} (branch: ${ROM_BRANCH})..."
+          if git clone --depth 1 --branch "$ROM_BRANCH" "$AUTH_URL" "${{ github.workspace }}/rom-images"; then
+            echo "Cloned ROM images successfully:"
+            ls -lh "${{ github.workspace }}/rom-images"
+            echo "ROM_IMAGES_DIR=${{ github.workspace }}/rom-images" >> "$GITHUB_ENV"
+          else
+            if [ "$PACKAGING_MODE" = "zip-required" ]; then
+              echo "::error::Failed to clone ${REPO_URL} branch '${ROM_BRANCH}' and packaging_mode=zip-required."
+              exit 1
+            fi
+            echo "::warning::Could not clone ${REPO_URL} branch '${ROM_BRANCH}'. Continuing with kernel/module/DTB artifacts only."
+            echo "ROM_IMAGES_DIR=" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build ${{ matrix.variant }}
+        env:
+          SOURCE_REF: ${{ inputs.source_ref || 'main' }}
+          PACKAGING_MODE: ${{ inputs.packaging_mode }}
+        run: |
+          ci-scripts/ci/build-variant.sh "${{ matrix.variant }}"
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "### Build: \`${{ matrix.variant }}\`"
+            echo "- Source ref: \`${{ inputs.source_ref || 'main' }}\`"
+            echo "- ROM images: \`${{ inputs.rom_images_repo || '(none)' }}\` @ \`${{ inputs.rom_images_branch || 'infinity-x' }}\`"
+            echo "- Packaging mode: \`${{ inputs.packaging_mode }}\`"
+            if [ -f "${OUT_DIR}/BUILD-SUMMARY.txt" ]; then
+              echo ""
+              echo '```text'
+              cat "${OUT_DIR}/BUILD-SUMMARY.txt"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload ${{ matrix.variant }} outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a52sxq-${{ matrix.variant }}-${{ github.run_number }}
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: warn
+          retention-days: 14
