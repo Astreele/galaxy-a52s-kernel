@@ -1,0 +1,94 @@
+# Astra kernel config fragment for Android 16 6.12 (GKI 2.0)
+# Merged on top of the base .config with scripts/kconfig/merge_config.sh + olddefconfig.
+
+# ------------------------------------------------------------------
+# Mountify & NixOS
+# ------------------------------------------------------------------
+CONFIG_TMPFS_XATTR=y
+CONFIG_TMPFS_POSIX_ACL=y
+
+# ------------------------------------------------------------------
+# Droidspaces (GKI 6.12+)
+# Pair CONFIG_SYSVIPC=y with astra/patches/001.GKI-6.12-or-above-fix_sysvipc_kabi.patch.
+# ------------------------------------------------------------------
+# IPC
+CONFIG_SYSVIPC=y
+CONFIG_POSIX_MQUEUE=y
+
+# Namespaces (UTS_NS and NET_NS are already =y in base GKI)
+CONFIG_NAMESPACES=y
+CONFIG_IPC_NS=y
+CONFIG_PID_NS=y
+CONFIG_USER_NS=y
+
+# Hardware access
+# NOTE: CONFIG_DEVTMPFS_MOUNT is intentionally left off (only CONFIG_DEVTMPFS is needed;
+# auto-mounting devtmpfs on / can interfere with Android init/ueventd).
+CONFIG_DEVTMPFS=y
+
+# NAT / IPv6 NAT / Macvlan / UFW / Fail2Ban
+CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y
+CONFIG_IP6_NF_NAT=y
+CONFIG_IP6_NF_TARGET_MASQUERADE=y
+CONFIG_MACVLAN=y
+CONFIG_IP_NF_TARGET_REJECT=y
+CONFIG_IP6_NF_TARGET_REJECT=y
+CONFIG_NETFILTER_XT_TARGET_LOG=y
+CONFIG_NETFILTER_XT_MATCH_RECENT=y
+CONFIG_IP_SET=y
+CONFIG_IP_SET_HASH_IP=y
+CONFIG_IP_SET_HASH_NET=y
+CONFIG_NETFILTER_XT_SET=y
+
+# CPU & process limits
+# WARNING: CONFIG_CGROUP_PIDS=y changes kABI with no patch covering it — you MUST rebuild
+# and flash the matching kernel modules produced in the same build run, or it can bootloop.
+# CONFIG_CFS_BANDWIDTH=y, CONFIG_CPUSETS=y, CONFIG_CPUSETS_V1=y, CONFIG_MEMCG=y,
+# CONFIG_MEMCG_V1=y, CONFIG_CGROUP_CPUACCT=y are already =y in base 6.12.97 config.
+CONFIG_CFS_BANDWIDTH=y
+CONFIG_CGROUP_PIDS=y
+CONFIG_CPUSETS=y
+CONFIG_CPUSETS_V1=y
+CONFIG_MEMCG=y
+CONFIG_MEMCG_V1=y
+CONFIG_CGROUP_CPUACCT=y
+
+# Already =y in base 6.12.97, explicitly asserted here for Droidspaces probes
+CONFIG_SECCOMP=y
+CONFIG_SECCOMP_FILTER=y
+CONFIG_CGROUPS=y
+CONFIG_BLK_DEV_LOOP=y
+CONFIG_EXT4_FS=y
+CONFIG_VETH=y
+CONFIG_BRIDGE=y
+CONFIG_OVERLAY_FS=y
+CONFIG_FUSE_FS=y
+CONFIG_TUN=y
+CONFIG_UTS_NS=y
+CONFIG_NET_NS=y
+CONFIG_SWAP=y
+
+# NOTE: CONFIG_MEMCG_SWAP was removed in Linux 6.1. On 6.12 swap accounting is built in
+# whenever CONFIG_MEMCG=y and CONFIG_SWAP=y (both enabled above).
+
+# ------------------------------------------------------------------
+# NoMount v2.4.0 (VFS path redirection subsystem)
+# ------------------------------------------------------------------
+CONFIG_NOMOUNT=y
+
+# ------------------------------------------------------------------
+# BakaSU v1.0.0 + SUSFS v2.4.0 (built-in inline hook mode)
+# ------------------------------------------------------------------
+CONFIG_KSU=y
+CONFIG_KSU_MULTI_MANAGER_SUPPORT=y
+CONFIG_KSU_SUSFS=y
+CONFIG_KSU_SUSFS_SUS_PATH=y
+CONFIG_KSU_SUSFS_SUS_MOUNT=y
+CONFIG_KSU_SUSFS_SUS_KSTAT=y
+CONFIG_KSU_SUSFS_SPOOF_UNAME=y
+CONFIG_KSU_SUSFS_ENABLE_LOG=y
+CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
+CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
+CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
+CONFIG_KSU_SUSFS_SUS_MAP=y
+CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y

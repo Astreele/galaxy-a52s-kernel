@@ -24,6 +24,12 @@ ROM_DTBO="${5:-}"
     [ -f "$f" ] && echo "ci:$(basename "$f")=$(sha256sum "$f" | awk '{print $1}')"
   done
 
+  # Astra overlays (patches/configs/apply-astra.sh)
+  ASTRA_DIR="$(dirname "$CI_DIR")/astra"
+  if [ -d "$ASTRA_DIR" ]; then
+    find "$ASTRA_DIR" -type f ! -name '*.md' | LC_ALL=C sort | xargs -r sha256sum
+  fi
+
   # Upstream source inputs in $WORK_DIR
   PATHS=(
     "SOURCES.lock"

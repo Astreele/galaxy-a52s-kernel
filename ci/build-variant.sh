@@ -177,50 +177,122 @@ case "$VARIANT" in
 
   6.12.97-plain|6.12.97-susfs)
     FL="${VARIANT#6.12.97-}"
-    note "track=One UI 9 Linux 6.12.97 (${FL}, GKI 2.0-based patched Image)"
+    ASTRA_DIR="$(dirname "$CI_DIR")/astra"
+    ASTRA_KREL="${ASTRA_KREL:-6.12.97-Astra-4k-g11eb79be566c}"
+    note "track=Astra One UI 9 Linux 6.12.97 (${FL}, target KERNELRELEASE=${ASTRA_KREL})"
     export LAB97="${LAB97:-$ROOT_WS/lab97}"
     export ACK97="${ACK97:-$ROOT_WS/ack97}"
-    export RESUKISU="${RESUKISU:-$ROOT_WS/resukisu}"
     export JOBS
 
-    mkdir -p "$ACK97"
+    mkdir -p "$ACK97" "$LAB97/$FL/out"
     [ -d "$ACK97/.git" ] || git init -q "$ACK97"
 
-    if [ "$FL" = "susfs" ] && [ ! -d "$RESUKISU/.git" ]; then
-      # Full history is required because release97/sus/apply.sh checks rev-list --count == 4503
-      git clone https://github.com/ReSukiSU/ReSukiSU.git "$RESUKISU"
+    # Stage fresh android16-6.12-2026-12_r5 -> r7 (6.12.97) with the base repo patches,
+    # keeping main completely untouched.
+    REL97="$WORK_DIR/patches/oneui-612/release97"
+    TAG97="android16-6.12-2026-12_r5"
+    SHA97="439adbc2667547fc4cdef2a47c90d85afaccb6c2"
+    if ! git -C "$ACK97" rev-parse --verify "refs/tags/${TAG97}^{commit}" >/dev/null 2>&1; then
+      git -C "$ACK97" -c pack.threads=2 fetch --depth=1 --no-tags \
+        https://android.googlesource.com/kernel/common "refs/tags/${TAG97}:refs/tags/${TAG97}"
     fi
+    [ "$(git -C "$ACK97" rev-parse "refs/tags/${TAG97}^{commit}")" = "$SHA97" ]
 
-    bash "$WORK_DIR/patches/oneui-612/release97/stage.sh" "$FL" 2>&1 | tee "$OUT_DIR/logs/release97-stage.log"
-    bash "$WORK_DIR/patches/oneui-612/release97/build.sh" "$FL" 2>&1 | tee "$OUT_DIR/logs/release97-build.log"
+    S97="$LAB97/$FL/src"
+    O97="$LAB97/$FL/out"
+    rm -rf "$S97"
+    mkdir -p "$S97"
+    git -C "$ACK97" archive "$SHA97" | tar -xf - -C "$S97"
 
-    IMAGE_PATH="$LAB97/$FL/out/arch/arm64/boot/Image"
-    KERNEL_CONFIG_PATH="$LAB97/$FL/out/.config"
-    SYS_MAP="$LAB97/$FL/out/System.map"
-    [ -f "$LAB97/$FL/out/Module.symvers" ] && cp "$LAB97/$FL/out/Module.symvers" "$OUT_DIR/"
-    [ -f "$LAB97/$FL/out/vmlinux.symvers" ] && cp "$LAB97/$FL/out/vmlinux.symvers" "$OUT_DIR/"
-    [ -f "$LAB97/$FL/config.diff" ] && cp "$LAB97/$FL/config.diff" "$OUT_DIR/configs/"
-    if [ -f "$LAB97/$FL/out/include/config/kernel.release" ]; then
-      KREL="$(cat "$LAB97/$FL/out/include/config/kernel.release")"
+    patch --no-backup-if-mismatch -d "$S97" -p1 --batch --forward --fuzz=0 < "$REL97/base/0001-plain-base.patch"
+    patch --no-backup-if-mismatch -d "$S97" -p1 --batch --forward --fuzz=0 < "$REL97/base/0002-plain-reclaim-netlink.patch"
+    bash "$REL97/series/apply.sh" "$S97" | tee "$LAB97/$FL/series.log"
+    patch --no-backup-if-mismatch -d "$S97" -p1 --batch --forward --fuzz=0 < "$REL97/rebuild/delta/delta.patch"
+    sha256sum "$REL97/series/SHA256SUMS" > "$LAB97/$FL/series.ok"
+
+    # Layer Astra features: Droidspaces SYSVIPC kABI patch + NoMount v2.4.0 (+ BakaSU v1.0.0 + SUSFS v2.4.0 for susfs)
+    if [ "$FL" = "susfs" ]; then
+      chmod +x "$ASTRA_DIR/apply-astra.sh"
+      ASTRA_CACHE_DIR="$ROOT_WS/astra-deps" "$ASTRA_DIR/apply-astra.sh" "$S97" --with-bakasu-susfs \
+        2>&1 | tee "$OUT_DIR/logs/apply-astra.log"
     else
-      KREL="6.12.97-4k-g11eb79be566c"
+      chmod +x "$ASTRA_DIR/apply-astra.sh"
+      ASTRA_CACHE_DIR="$ROOT_WS/astra-deps" "$ASTRA_DIR/apply-astra.sh" "$S97" --no-bakasu-susfs \
+        2>&1 | tee "$OUT_DIR/logs/apply-astra.log"
     fi
 
-    # Build matching soc-repo + dtb dist against bsp612 tree so vendor_boot parts can be built cleanly
+    # Seed .config from upstream base, merge Astra Droidspaces/Mountify/NoMount/BakaSU/SUSFS fragment
+    SEED97="$REL97/base/$FL.config"
+    cp -f "$SEED97" "$O97/.config"
+    FRAG="$ASTRA_DIR/configs/droidspaces-mountify.fragment"
+    if [ "$FL" = "plain" ]; then
+      # Strip built-in KSU/SUSFS toggles for plain flavor
+      grep -vE '^CONFIG_KSU' "$FRAG" > "$LAB97/$FL/astra-plain.fragment"
+      FRAG="$LAB97/$FL/astra-plain.fragment"
+    fi
+    (
+      cd "$S97"
+      scripts/kconfig/merge_config.sh -m -O "$O97" "$O97/.config" "$FRAG"
+    ) > "$OUT_DIR/logs/astra-merge-config.log" 2>&1
+
+    # Also keep LOCALVERSION matching Astra naming
+    sed -i 's|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION="-Astra-4k"|' "$O97/.config"
+
+    # Compile with ASTRA_KREL (defaults to 6.12.97-Astra-4k-g11eb79be566c)
+    C97="$ANDROID_TREE/prebuilts/clang/host/linux-x86/clang-r547379"
+    R97="$HOME/.rustup/toolchains/1.82.0-x86_64-unknown-linux-gnu/bin/rustc"
+    export KBUILD_GENDWARFKSYMS_STABLE=1 KBUILD_BUILD_USER=android-build KBUILD_BUILD_HOST=localhost LIBCLANG_PATH="$C97/lib"
+    M97=(make -C "$S97" -j"$JOBS" ARCH=arm64 O="$O97" LLVM="$C97/bin/" \
+      RUSTC="$R97" HOSTRUSTC="$R97" BINDGEN="$ANDROID_TREE/prebuilts/clang-tools/linux-x86/bin/bindgen" \
+      KERNELRELEASE="$ASTRA_KREL" KBUILD_GENDWARFKSYMS_STABLE=1)
+
+    "${M97[@]}" olddefconfig 2>&1 | tee "$OUT_DIR/logs/release97-olddefconfig.log"
+    "$S97/scripts/diffconfig" "$SEED97" "$O97/.config" > "$LAB97/$FL/config.diff" || true
+
+    # Audit every option in the Astra fragment against final .config
+    : > "$OUT_DIR/logs/astra-config-check.txt"
+    while IFS= read -r l; do
+      case "$l" in
+        ""|"#"*) continue ;;
+        *=*)
+          sym="${l%%=*}"
+          want="${l#*=}"
+          got="$(grep -E "^${sym}=" "$O97/.config" | cut -d= -f2 || echo "NOT_SET")"
+          if [ "$got" = "$want" ]; then
+            echo "OK      $sym=$got" >> "$OUT_DIR/logs/astra-config-check.txt"
+          else
+            echo "DIFF    $sym wanted=$want got=$got" >> "$OUT_DIR/logs/astra-config-check.txt"
+          fi
+          ;;
+      esac
+    done < "$FRAG"
+    note "astra_config_diffs=$(grep -c '^DIFF' "$OUT_DIR/logs/astra-config-check.txt" || true)"
+
+    echo 0 > "$O97/.version"
+    "${M97[@]}" Image modules > "$OUT_DIR/logs/release97-build.log" 2>&1 || { tail -60 "$OUT_DIR/logs/release97-build.log"; exit 1; }
+
+    IMAGE_PATH="$O97/arch/arm64/boot/Image"
+    KERNEL_CONFIG_PATH="$O97/.config"
+    SYS_MAP="$O97/System.map"
+    [ -f "$O97/Module.symvers" ] && cp "$O97/Module.symvers" "$OUT_DIR/"
+    [ -f "$O97/vmlinux.symvers" ] && cp "$O97/vmlinux.symvers" "$OUT_DIR/"
+    [ -f "$LAB97/$FL/config.diff" ] && cp "$LAB97/$FL/config.diff" "$OUT_DIR/configs/"
+    KREL="$ASTRA_KREL"
+    note "warning=CONFIG_CGROUP_PIDS=y alters kABI with no patch; flash only with matching modules from this build."
+
+    # Build matching soc-repo + dtb dist metadata so vendor_boot parts can be built cleanly
     export J="$JOBS"
     tools/fetch-sources.sh 2>&1 | tee "$OUT_DIR/logs/fetch-sources.log"
     tools/prepare-vendored.sh 2>&1 | tee "$OUT_DIR/logs/prepare-vendored.log"
     bsp612/assemble.sh 2>&1 | tee "$OUT_DIR/logs/assemble.log"
-    # Build modules against the 6.12.97 kernel tree if possible, else collect bsp612 dist metadata
     DIST_DIR="$WORK_DIR/bsp612/out/dist"
     mkdir -p "$DIST_DIR"
     cp "$IMAGE_PATH" "$DIST_DIR/Image"
     [ -f "$SYS_MAP" ] && cp "$SYS_MAP" "$DIST_DIR/System.map"
     if [ ! -d "$DIST_DIR/lib/modules" ]; then
       bsp612/build.sh gki config soc dtbs collect 2>&1 | tee "$OUT_DIR/logs/bsp612-modules.log" || true
-      # Keep the release97 Image as the final Image
       cp "$IMAGE_PATH" "$DIST_DIR/Image"
-      note "WARNING: bsp612 modules were built against android16-6.12 (6.12.81); rebuild them against LAB97 ($KREL) if vermagic mismatches."
+      note "WARNING: bsp612 modules were built against android16-6.12 (6.12.81); rebuild them against LAB97 ($KREL) if vermagic/kABI mismatches."
     fi
     ;;
 

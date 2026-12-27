@@ -1,4 +1,4 @@
-name: Build Galaxy A52s Kernel
+name: Build Galaxy A52s Kernel (Astra)
 
 on:
   workflow_dispatch:
@@ -11,22 +11,22 @@ on:
       build_612_bsp:
         description: 'Build 6.12.81 BSP (android16-6.12, pure GKI 2.0)'
         required: false
-        default: true
+        default: false
         type: boolean
       build_618_ack:
         description: 'Build 6.18.33 ACK (android17-6.18 forward-port)'
         required: false
-        default: true
+        default: false
         type: boolean
       build_612_97_plain:
-        description: 'Build 6.12.97 One UI 9 (plain, patched Image)'
+        description: 'Build 6.12.97-Astra plain (NoMount + Droidspaces + Mountify)'
         required: false
         default: false
         type: boolean
       build_612_97_susfs:
-        description: 'Build 6.12.97 One UI 9 (ReSukiSU + SUSFS, patched Image)'
+        description: 'Build 6.12.97-Astra (BakaSU v1.0.0 + SUSFS v2.4.0 + NoMount v2.4.0 + Droidspaces)'
         required: false
-        default: false
+        default: true
         type: boolean
       source_ref:
         description: 'Branch, tag, or SHA containing upstream kernel sources (keep main untouched)'
@@ -221,6 +221,7 @@ jobs:
           ROM_IMAGES_BRANCH: ${{ inputs.rom_images_branch || 'infinity-x' }}
           PACKAGING_MODE: ${{ inputs.packaging_mode }}
           FORCE_REBUILD_PARTS: ${{ inputs.force_rebuild_parts }}
+          ASTRA_KREL: '6.12.97-Astra-4k-g11eb79be566c'
           CI_DIR: ${{ github.workspace }}/ci-scripts/ci
           CI_GENERATED_DIR: ${{ github.workspace }}/ci-scripts/ci/generated
         run: |
