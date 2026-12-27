@@ -46,6 +46,23 @@ else
   echo "[astra]   SYSVIPC kABI patch applied."
 fi
 
+# ------------------------------------------------------------------ 1b. Export init_ipc_ns / put_ipc_ns for rust_binder.ko
+echo "[astra] Applying ipc_ns export patch (for CONFIG_IPC_NS + rust_binder.ko)..."
+IPC_EXP_PATCH="$ASTRA_DIR/patches/002.export-ipc-ns-for-rust-binder.patch"
+if grep -q 'EXPORT_SYMBOL_GPL(init_ipc_ns)' "$KSRC/ipc/msgutil.c" && grep -q 'EXPORT_SYMBOL_GPL(put_ipc_ns)' "$KSRC/ipc/namespace.c"; then
+  echo "[astra]   ipc_ns export patch already applied."
+else
+  patch -d "$KSRC" -p1 --batch --forward -f --no-backup-if-mismatch -F 3 < "$IPC_EXP_PATCH" || {
+    echo "[astra] ERROR: ipc_ns export patch failed to apply" >&2
+    exit 1
+  }
+  if ! grep -q 'EXPORT_SYMBOL_GPL(init_ipc_ns)' "$KSRC/ipc/msgutil.c" || ! grep -q 'EXPORT_SYMBOL_GPL(put_ipc_ns)' "$KSRC/ipc/namespace.c"; then
+    echo "[astra] ERROR: ipc_ns export patch verification failed" >&2
+    exit 1
+  fi
+  echo "[astra]   ipc_ns export patch applied."
+fi
+
 # ------------------------------------------------------------------ 2. NoMount v2.4.0
 echo "[astra] Integrating NoMount v2.4.0 ($NOMOUNT_SHA)..."
 if [ ! -d "$KSRC/NoMount/.git" ]; then
