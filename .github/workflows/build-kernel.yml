@@ -164,7 +164,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             bc bison build-essential ca-certificates cmake cpio curl \
-            device-tree-compiler dwarves flex git jq kmod \
+            device-tree-compiler dwarves file flex git jq kmod \
             libdw-dev libelf-dev libncurses-dev libssl-dev lz4 \
             pkg-config python3 rsync tar unzip xz-utils zip zlib1g-dev zstd
 
@@ -267,14 +267,14 @@ jobs:
           retention-days: 14
 
   commit-parts:
-    name: Commit updated vendor parts to ci-build
+    name: Commit updated vendor parts to ${{ github.ref_name }}
     needs: build
     if: always()
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - name: Checkout workflow branch (ci-build)
+      - name: Checkout workflow branch (${{ github.ref_name }})
         uses: actions/checkout@v4
         with:
           ref: ${{ github.ref }}
@@ -287,7 +287,7 @@ jobs:
           pattern: vendor-parts-*
           path: downloaded-parts
 
-      - name: Copy updated parts & push to ci-build
+      - name: Copy updated parts & push to ${{ github.ref_name }}
         run: |
           set -euo pipefail
           if [ ! -d downloaded-parts ] || [ -z "$(ls -A downloaded-parts 2>/dev/null)" ]; then

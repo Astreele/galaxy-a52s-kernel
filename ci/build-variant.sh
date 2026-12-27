@@ -93,6 +93,7 @@ build_a52boot() {
     [ -x "$a52dir/out/a52boot-host" ] && [ -x "$a52dir/out/a52boot-arm64" ] && return 0
   fi
   note "a52boot_build=failed (see logs/a52boot-build.log)"
+  tail -n 30 "$OUT_DIR/logs/a52boot-build.log" >&2 || true
   return 1
 }
 
