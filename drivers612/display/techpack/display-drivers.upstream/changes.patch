@@ -8584,7 +8584,7 @@
 +{
 +	struct sde_plane_state *pstate;
 +
-+	if (!drm_state)
++	if (!drm_state || !drm_state->fb || !drm_state->crtc)
 +		return 0;
 +
 +	pstate = to_sde_plane_state(drm_state);
