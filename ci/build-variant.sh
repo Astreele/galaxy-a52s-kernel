@@ -15,10 +15,19 @@ OUT_DIR="${OUT_DIR:-$ROOT_WS/release-out/$VARIANT}"
 ANDROID_TREE="${ANDROID_TREE:-$ROOT_WS/android-prebuilts}"
 HOST_TOOLS_DIR="${HOST_TOOLS_DIR:-$ROOT_WS/host-tools}"
 ROM_IMAGES_DIR="${ROM_IMAGES_DIR:-}"
+ROM_IMAGES_BRANCH="${ROM_IMAGES_BRANCH:-}"
 PACKAGING_MODE="${PACKAGING_MODE:-auto}"
 FORCE_REBUILD_PARTS="${FORCE_REBUILD_PARTS:-false}"
 SOURCE_REF="${SOURCE_REF:-main}"
 JOBS="$(nproc)"
+
+# Sanitize rom_images_branch into a safe cache folder name (e.g. infinity-x, release-oneui-9)
+if [ -n "$ROM_IMAGES_DIR" ] && [ -n "$ROM_IMAGES_BRANCH" ]; then
+  ROM_KEY="$(printf '%s' "$ROM_IMAGES_BRANCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9._-]+/-/g; s/^-+//; s/-+$//')"
+  [ -n "$ROM_KEY" ] || ROM_KEY="default"
+else
+  ROM_KEY="no-rom"
+fi
 
 export ANDROID_TREE
 export ANDROID_PREBUILTS="$ANDROID_TREE/prebuilts"
@@ -233,9 +242,11 @@ ROM_VBOOT="$(find_rom_img vendor_boot.img || true)"
 ROM_DTBO="$(find_rom_img dtbo.img || true)"
 
 WANT_HASH="$("$CI_DIR/vendor-parts-hash.sh" "$VARIANT" "$WORK_DIR" "$CI_DIR" "${KREL:-unknown}" "${ROM_DTBO:-}")"
-CACHE_DIR="$CI_GENERATED_DIR/$VARIANT"
+CACHE_DIR="$CI_GENERATED_DIR/$ROM_KEY/$VARIANT"
 PARTS_DIR="$OUT_DIR/vendor-parts"
 mkdir -p "$PARTS_DIR"
+note "rom_key=$ROM_KEY"
+note "cache_dir=ci/generated/$ROM_KEY/$VARIANT"
 
 cache_valid() {
   [ "$FORCE_REBUILD_PARTS" != "true" ] || return 1
@@ -266,6 +277,8 @@ else
   printf '%s\n' "$WANT_HASH" > "$VENDOR_PARTS_OUT_DIR/inputs.sha256"
   cat > "$VENDOR_PARTS_OUT_DIR/meta.txt" <<EOF
 variant=$VARIANT
+rom_key=$ROM_KEY
+rom_images_branch=${ROM_IMAGES_BRANCH:-none}
 source_ref=$SOURCE_REF
 source_sha=$SRC_SHA
 krel=${KREL:-unknown}
@@ -278,6 +291,7 @@ fi
 
 set_gh_output "parts_updated" "$PARTS_UPDATED"
 set_gh_output "parts_hash" "$WANT_HASH"
+set_gh_output "rom_key" "$ROM_KEY"
 
 # ------------------------------------------------------------------ Packaging: TWRP zip + repacked images
 if [ "$PACKAGING_MODE" = "artifacts-only" ]; then

@@ -218,6 +218,7 @@ jobs:
         id: build
         env:
           SOURCE_REF: ${{ inputs.source_ref || 'main' }}
+          ROM_IMAGES_BRANCH: ${{ inputs.rom_images_branch || 'infinity-x' }}
           PACKAGING_MODE: ${{ inputs.packaging_mode }}
           FORCE_REBUILD_PARTS: ${{ inputs.force_rebuild_parts }}
           CI_DIR: ${{ github.workspace }}/ci-scripts/ci
@@ -229,7 +230,7 @@ jobs:
         if: steps.build.outputs.parts_updated == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: vendor-parts-${{ matrix.variant }}
+          name: vendor-parts-${{ steps.build.outputs.rom_key }}-${{ matrix.variant }}
           path: ${{ env.VENDOR_PARTS_OUT_DIR }}
           if-no-files-found: error
           retention-days: 1
@@ -292,11 +293,19 @@ jobs:
           UPDATED=()
           for dir in downloaded-parts/vendor-parts-*; do
             [ -d "$dir" ] || continue
-            variant="$(basename "$dir")"
-            variant="${variant#vendor-parts-}"
-            mkdir -p "ci/generated/${variant}"
-            cp -f "$dir"/* "ci/generated/${variant}/"
-            UPDATED+=("$variant")
+            if [ ! -f "$dir/meta.txt" ]; then
+              echo "::warning::Skipping $dir (missing meta.txt)"
+              continue
+            fi
+            variant="$(sed -n 's/^variant=//p' "$dir/meta.txt" | head -n 1)"
+            rom_key="$(sed -n 's/^rom_key=//p' "$dir/meta.txt" | head -n 1)"
+            if [ -z "$variant" ] || [ -z "$rom_key" ]; then
+              echo "::warning::Skipping $dir (missing variant or rom_key in meta.txt)"
+              continue
+            fi
+            mkdir -p "ci/generated/${rom_key}/${variant}"
+            cp -f "$dir"/* "ci/generated/${rom_key}/${variant}/"
+            UPDATED+=("${rom_key}/${variant}")
           done
 
           if [ "${#UPDATED[@]}" -eq 0 ]; then

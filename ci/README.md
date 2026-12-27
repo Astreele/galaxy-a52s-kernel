@@ -49,10 +49,10 @@ You do **not** need to extract files from an old release zip. For every variant 
 - `vendor-ramdisk-a52.cpio.lz4` (matching compiled `.ko` modules ordered from `first-stage.a52sxq.list` + `bsp618/android/stage-618/*/load.list` + `drivers612/modem/stages/`, `depmod`-indexed, LZ4 legacy compressed)
 - `dtbo.raw` (compiled from `drivers612/realboot/dts/a52sxq-realboot-dtbo.dts`)
 
-After building, the **`commit-parts`** job saves them to `ci/generated/<variant>/` on **`ci-build`** along with `inputs.sha256` and `meta.txt` (using `[skip ci]`).
+After building, the **`commit-parts`** job saves them per ROM branch and variant to `ci/generated/<rom-branch>/<variant>/` on **`ci-build`** along with `inputs.sha256` and `meta.txt` (using `[skip ci]`). Switching `rom_images_branch` (for example between `infinity-x` and `lineageos`) keeps each ROM's cached parts separate instead of overwriting them; runs without ROM images use `ci/generated/no-rom/<variant>/`.
 
 On future runs, `ci/vendor-parts-hash.sh` hashes the relevant DT/driver/patch files, `KREL`, `rom_images` `dtbo.img`, and CI scripts:
 - **Hash matches + all 4 files present** → reuses the committed files immediately.
-- **Anything changed (or `force_rebuild_parts=true`)** → automatically rebuilds and updates `ci/generated/<variant>/` on `ci-build`.
+- **Anything changed (or `force_rebuild_parts=true`)** → automatically rebuilds and updates `ci/generated/<rom-branch>/<variant>/` on `ci-build`.
 
 Both **`6.12*`** and **`6.18-ack`** get full TWRP recovery zips (`a52s-<variant>-<sha>-twrp.zip` + restore zip) via `ci/mk-twrp-zip.sh` (using upstream's real `update-binary` and static arm64 `a52boot`). Always test a newly built zip carefully and keep the restore zip / Download mode ready.
