@@ -44,27 +44,37 @@ if [ ! -f "$WORK_DIR/bsp612/out/dist/dtb/yupik.dtb" ]; then
   if [ ! -d "$WORK_DIR/bsp612/kernel/.git" ]; then
     tools/fetch-sources.sh bsp612/kernel donors/clo-kernel-6.12 donors/clo-devicetree-6.12
   fi
-  bsp612/assemble.sh > "$LOGS_DIR/bsp612-dt-assemble.log" 2>&1
-  # dtbs only needs gki_defconfig + lahaina_perf.fragment (no need to recompile Image)
-  CLANG_612="$ANDROID_TREE/prebuilts/clang/host/linux-x86/clang-r547379/bin"
-  [ -x "$CLANG_612/clang" ] || CLANG_612="$ANDROID_TREE/prebuilts/clang/host/linux-x86/clang-r596125/bin"
-  mkdir -p "$WORK_DIR/bsp612/out/lahaina" "$WORK_DIR/bsp612/out/dist/dtb"
-  make -C "$WORK_DIR/bsp612/kernel" ARCH=arm64 LLVM="$CLANG_612/" \
+  bsp612/assemble.sh > "$LOGS_DIR/bsp612-dt-assemble.log" 2>&1 \
+    || { tail -n 40 "$LOGS_DIR/bsp612-dt-assemble.log"; exit 1; }
+  # dtbs only needs gki_defconfig + lahaina_perf.fragment (no need to recompile Image).
+  # Pass RUSTC/HOSTRUSTC/BINDGEN + LIBCLANG_PATH because android16-6.12 gki_defconfig has CONFIG_RUST=y.
+  CLANG_612="$ANDROID_TREE/prebuilts/clang/host/linux-x86/clang-r547379"
+  RUST_612="$HOME/.rustup/toolchains/1.82.0-x86_64-unknown-linux-gnu/bin/rustc"
+  if [ ! -x "$CLANG_612/bin/clang" ]; then
+    CLANG_612="$ANDROID_TREE/prebuilts/clang/host/linux-x86/clang-r596125"
+    RUST_612="$HOME/.rustup/toolchains/1.91.1-x86_64-unknown-linux-gnu/bin/rustc"
+  fi
+  export LIBCLANG_PATH="$CLANG_612/lib"
+  BINDGEN_BIN="$ANDROID_TREE/prebuilts/clang-tools/linux-x86/bin/bindgen"
+  DT_MAKE=(make -C "$WORK_DIR/bsp612/kernel" ARCH=arm64 LLVM="$CLANG_612/bin/" \
     O="$WORK_DIR/bsp612/out/lahaina" KCONFIG_EXT_PREFIX="$WORK_DIR/bsp612/soc-repo/" \
-    gki_defconfig > "$LOGS_DIR/bsp612-dt-defconfig.log" 2>&1
-  ( cd "$WORK_DIR/bsp612/kernel" && ARCH=arm64 LLVM="$CLANG_612/" \
+    RUSTC="$RUST_612" HOSTRUSTC="$RUST_612" BINDGEN="$BINDGEN_BIN")
+
+  mkdir -p "$WORK_DIR/bsp612/out/lahaina" "$WORK_DIR/bsp612/out/dist/dtb"
+  "${DT_MAKE[@]}" gki_defconfig > "$LOGS_DIR/bsp612-dt-defconfig.log" 2>&1 \
+    || { tail -n 40 "$LOGS_DIR/bsp612-dt-defconfig.log"; exit 1; }
+  ( cd "$WORK_DIR/bsp612/kernel" && ARCH=arm64 LLVM="$CLANG_612/bin/" \
       KCONFIG_EXT_PREFIX="$WORK_DIR/bsp612/soc-repo/" \
       scripts/kconfig/merge_config.sh -m -O "$WORK_DIR/bsp612/out/lahaina" \
       "$WORK_DIR/bsp612/out/lahaina/.config" "$WORK_DIR/bsp612/lahaina_perf.fragment" ) \
-      > "$LOGS_DIR/bsp612-dt-merge.log" 2>&1
-  make -C "$WORK_DIR/bsp612/kernel" ARCH=arm64 LLVM="$CLANG_612/" \
-    O="$WORK_DIR/bsp612/out/lahaina" KCONFIG_EXT_PREFIX="$WORK_DIR/bsp612/soc-repo/" \
-    olddefconfig < /dev/null > "$LOGS_DIR/bsp612-dt-olddefconfig.log" 2>&1
+      > "$LOGS_DIR/bsp612-dt-merge.log" 2>&1 \
+    || { tail -n 40 "$LOGS_DIR/bsp612-dt-merge.log"; exit 1; }
+  "${DT_MAKE[@]}" olddefconfig < /dev/null > "$LOGS_DIR/bsp612-dt-olddefconfig.log" 2>&1 \
+    || { tail -n 40 "$LOGS_DIR/bsp612-dt-olddefconfig.log"; exit 1; }
   DTC_INCLUDE="$WORK_DIR/bsp612/soc-repo/include" \
-    make -C "$WORK_DIR/bsp612/kernel" ARCH=arm64 LLVM="$CLANG_612/" \
-    O="$WORK_DIR/bsp612/out/lahaina" KCONFIG_EXT_PREFIX="$WORK_DIR/bsp612/soc-repo/" \
-    DTC_FLAGS=-@ dtstree=arch/arm64/boot/dts/vendor -j"$(nproc)" dtbs \
-    > "$LOGS_DIR/bsp612-dt-build.log" 2>&1
+    "${DT_MAKE[@]}" DTC_FLAGS=-@ dtstree=arch/arm64/boot/dts/vendor -j"$(nproc)" dtbs \
+    > "$LOGS_DIR/bsp612-dt-build.log" 2>&1 \
+    || { tail -n 40 "$LOGS_DIR/bsp612-dt-build.log"; exit 1; }
   cp "$WORK_DIR/bsp612/out/lahaina/arch/arm64/boot/dts/vendor/qcom/yupik.dtb" \
     "$WORK_DIR/bsp612/out/dist/dtb/yupik.dtb"
 fi
@@ -85,13 +95,17 @@ if [ -n "$ROM_DTBO" ] && [ -f "$ROM_DTBO" ]; then
       tail -n 30 "$LOGS_DIR/boarddt-check.log"
     fi
     mkdir -p "$WORK_DIR/out-ack/kx"
-    kexec/mkfulltree.sh r02 "$WORK_DIR/out-ack/kx/full-r02-usb.dtb" > "$LOGS_DIR/mkfulltree.log" 2>&1
-    "$WORK_DIR/drivers612/hwbringup/mkdtb.sh" > "$LOGS_DIR/hwbringup-mkdtb.log" 2>&1
+    kexec/mkfulltree.sh r02 "$WORK_DIR/out-ack/kx/full-r02-usb.dtb" > "$LOGS_DIR/mkfulltree.log" 2>&1 \
+      || { tail -n 30 "$LOGS_DIR/mkfulltree.log"; exit 1; }
+    "$WORK_DIR/drivers612/hwbringup/mkdtb.sh" > "$LOGS_DIR/hwbringup-mkdtb.log" 2>&1 \
+      || { tail -n 30 "$LOGS_DIR/hwbringup-mkdtb.log"; exit 1; }
   fi
-  MODEM=1 kexec/mkandroidtree.sh "$ST/android-r02.dtb" > "$LOGS_DIR/mkandroidtree.log" 2>&1
+  MODEM=1 kexec/mkandroidtree.sh "$ST/android-r02.dtb" > "$LOGS_DIR/mkandroidtree.log" 2>&1 \
+    || { tail -n 40 "$LOGS_DIR/mkandroidtree.log"; exit 1; }
   mv "$ST/check-dt.sh.orig" "$WORK_DIR/drivers612/boarddt/check-dt.sh"
   if [ "$VARIANT" = "6.18-ack" ]; then
-    bsp618/android/mkdtb-618.sh "$ST/android-r02.dtb" "$ST/android-r02-618.dtb" > "$LOGS_DIR/mkdtb-618.log" 2>&1
+    bsp618/android/mkdtb-618.sh "$ST/android-r02.dtb" "$ST/android-r02-618.dtb" > "$LOGS_DIR/mkdtb-618.log" 2>&1 \
+      || { tail -n 30 "$LOGS_DIR/mkdtb-618.log"; exit 1; }
     # Remove kexec-only a52ram reservation for real boot (same as drivers612/realboot/build-realboot.sh)
     fdtput -r "$ST/android-r02-618.dtb" /reserved-memory/a52ram@f0be0000 2>/dev/null || true
     cp "$ST/android-r02-618.dtb" "$PARTS_OUT/vendor_boot.dtb"

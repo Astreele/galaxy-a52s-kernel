@@ -116,6 +116,16 @@ case "$VARIANT" in
     bsp612/assemble.sh 2>&1 | tee "$OUT_DIR/logs/assemble.log"
     bsp612/build.sh gki config soc dtbs collect 2>&1 | tee "$OUT_DIR/logs/bsp612-build.log"
 
+    # Link bsp612/techpacks/mm-drivers (needed by gpu and audio build.sh) and prepare wlan/work
+    mkdir -p "$WORK_DIR/bsp612/techpacks"
+    if [ -d "$WORK_DIR/drivers612/display/techpack/mm-drivers" ]; then
+      ln -sfn "$WORK_DIR/drivers612/display/techpack/mm-drivers" "$WORK_DIR/bsp612/techpacks/mm-drivers"
+    fi
+    if [ -x "$WORK_DIR/drivers612/conn/wlan/build.sh" ] && [ ! -d "$WORK_DIR/drivers612/conn/wlan/work/qcacld-3.0" ]; then
+      (cd "$WORK_DIR/drivers612/conn/wlan" && ./build.sh prepare) \
+        > "$OUT_DIR/logs/wlan-prepare.log" 2>&1 || { tail -n 30 "$OUT_DIR/logs/wlan-prepare.log"; }
+    fi
+
     # Rebuild out-of-tree driver modules against bsp612/out/lahaina
     if [ -x tools/rebuild-612-modules.sh ]; then
       tools/rebuild-612-modules.sh 2>&1 | tee "$OUT_DIR/logs/rebuild-612-modules.log" || true
@@ -363,6 +373,16 @@ case "$VARIANT" in
     python3 -I "$WORK_DIR/bsp612/tools/first-stage.py" "$DIST_DIR" || true
     collect_modules_tar "$DIST_DIR/lib/modules" "gki-and-soc-${KREL}"
 
+    # Link bsp612/techpacks/mm-drivers (needed by gpu and audio build.sh) and prepare wlan/work
+    mkdir -p "$WORK_DIR/bsp612/techpacks"
+    if [ -d "$WORK_DIR/drivers612/display/techpack/mm-drivers" ]; then
+      ln -sfn "$WORK_DIR/drivers612/display/techpack/mm-drivers" "$WORK_DIR/bsp612/techpacks/mm-drivers"
+    fi
+    if [ -x "$WORK_DIR/drivers612/conn/wlan/build.sh" ] && [ ! -d "$WORK_DIR/drivers612/conn/wlan/work/qcacld-3.0" ]; then
+      (cd "$WORK_DIR/drivers612/conn/wlan" && ./build.sh prepare) \
+        > "$OUT_DIR/logs/wlan-prepare.log" 2>&1 || { tail -n 30 "$OUT_DIR/logs/wlan-prepare.log"; }
+    fi
+
     # Rebuild out-of-tree drivers612/samsung612 modules against S97_MOD/LAH97 so they match
     # 6.12.97-Astra vermagic, kABI (CONFIG_SYSVIPC/CONFIG_CGROUP_PIDS), and FOD/touch fixes!
     if [ -x "$WORK_DIR/tools/rebuild-612-modules.sh" ]; then
@@ -374,7 +394,15 @@ case "$VARIANT" in
       ln -sfn "$LAH97" "$WORK_DIR/bsp612/out/lahaina"
       KERNELRELEASE="$KREL" KBUILD_GENDWARFKSYMS_STABLE=1 "$WORK_DIR/tools/rebuild-612-modules.sh" \
         2>&1 | tee "$OUT_DIR/logs/rebuild-612-modules-97.log" || true
-      [ -d "$WORK_DIR/logs/rebuild-612" ] && cp -r "$WORK_DIR/logs/rebuild-612" "$OUT_DIR/logs/" || true
+      if [ -d "$WORK_DIR/logs/rebuild-612" ]; then
+        cp -r "$WORK_DIR/logs/rebuild-612" "$OUT_DIR/logs/" || true
+        for fail_name in $(grep '^FAIL ' "$OUT_DIR/logs/rebuild-612-modules-97.log" | awk '{print $2}' | tr '/' '_'); do
+          if [ -f "$WORK_DIR/logs/rebuild-612/${fail_name}.log" ]; then
+            echo "=== tail of ${fail_name}.log ==="
+            tail -n 25 "$WORK_DIR/logs/rebuild-612/${fail_name}.log"
+          fi
+        done
+      fi
       rm -f "$WORK_DIR/bsp612/kernel" "$WORK_DIR/bsp612/out/lahaina"
       [ -e "$ORIG_BK" ] && mv "$ORIG_BK" "$WORK_DIR/bsp612/kernel"
       [ -e "$ORIG_LAH" ] && mv "$ORIG_LAH" "$WORK_DIR/bsp612/out/lahaina"
