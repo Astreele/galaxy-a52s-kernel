@@ -32,10 +32,17 @@ NOMOUNT_SHA="950d2ca6193d26fcd460e39397c31758e04d06ae"      # v2.4.0
 # ------------------------------------------------------------------ 1. Droidspaces SYSVIPC kABI patch
 echo "[astra] Applying Droidspaces SYSVIPC kABI patch..."
 KABI_PATCH="$ASTRA_DIR/patches/001.GKI-6.12-or-above-fix_sysvipc_kabi.patch"
-if patch -d "$KSRC" -p1 -R --dry-run --batch -s < "$KABI_PATCH" >/dev/null 2>&1; then
+if grep -q '__kabi_ignored_0' "$KSRC/include/linux/sched.h"; then
   echo "[astra]   SYSVIPC kABI patch already applied."
 else
-  patch -d "$KSRC" -p1 --batch --forward --no-backup-if-mismatch -F 3 < "$KABI_PATCH"
+  patch -d "$KSRC" -p1 --batch --forward -f --no-backup-if-mismatch -F 3 < "$KABI_PATCH" || {
+    echo "[astra] ERROR: SYSVIPC kABI patch failed to apply" >&2
+    exit 1
+  }
+  grep -q '__kabi_ignored_0' "$KSRC/include/linux/sched.h" || {
+    echo "[astra] ERROR: SYSVIPC kABI patch verification failed (missing __kabi_ignored_0 in include/linux/sched.h)" >&2
+    exit 1
+  }
   echo "[astra]   SYSVIPC kABI patch applied."
 fi
 
@@ -102,25 +109,29 @@ if [ "$MODE" = "--with-bakasu-susfs" ]; then
   cp -f "$SUSFS_DIR/kernel_patches/include/linux/susfs_def.h" "$KSRC/include/linux/susfs_def.h"
 
   SUSFS_PATCH="$SUSFS_DIR/kernel_patches/50_add_susfs_in_gki-android16-6.12.patch"
-  if patch -d "$KSRC" -p1 -R --dry-run --batch -s < "$SUSFS_PATCH" >/dev/null 2>&1; then
+  if grep -q 'ksu_handle_setresuid' "$KSRC/kernel/sys.c" && grep -q 'susfs_is_priority_uid_filtered' "$KSRC/block/ioprio.c"; then
     echo "[astra]   SUSFS v2.4.0 kernel patch already applied."
   else
-    patch -d "$KSRC" -p1 --batch --forward --no-backup-if-mismatch -F 3 < "$SUSFS_PATCH" || {
+    patch -d "$KSRC" -p1 --batch --forward -f --no-backup-if-mismatch -F 3 < "$SUSFS_PATCH" || {
       echo "[astra] ERROR: SUSFS v2.4.0 patch failed to apply cleanly (check rejected hunks above)" >&2
       find "$KSRC" -name '*.rej' -maxdepth 4 -print || true
       exit 1
     }
+    if ! grep -q 'ksu_handle_setresuid' "$KSRC/kernel/sys.c" || ! grep -q 'susfs_is_priority_uid_filtered' "$KSRC/block/ioprio.c"; then
+      echo "[astra] ERROR: SUSFS v2.4.0 patch verification failed (required hooks missing)" >&2
+      exit 1
+    fi
     echo "[astra]   SUSFS v2.4.0 kernel patch applied."
   fi
 
   # Optional RCU-walk safety fix from upstream release97 if it applies cleanly
   WALK_FIX="$ASTRA_DIR/../patches/oneui-612/release97/sus/0002-susfs-open-redirect-walk.patch"
   if [ -f "$WALK_FIX" ]; then
-    if patch -d "$KSRC" -p1 --dry-run --batch --forward -F 3 < "$WALK_FIX" >/dev/null 2>&1; then
-      patch -d "$KSRC" -p1 --batch --forward --no-backup-if-mismatch -F 3 < "$WALK_FIX"
+    if patch -d "$KSRC" -p1 --dry-run --batch --forward -f -F 3 < "$WALK_FIX" >/dev/null 2>&1; then
+      patch -d "$KSRC" -p1 --batch --forward -f --no-backup-if-mismatch -F 3 < "$WALK_FIX"
       echo "[astra]   Applied 0002-susfs-open-redirect-walk.patch."
     else
-      echo "[astra]   Skipped 0002-susfs-open-redirect-walk.patch (context changed on SUSFS v2.4.0)."
+      echo "[astra]   Skipped 0002-susfs-open-redirect-walk.patch (already applied or context changed)."
     fi
   fi
 

@@ -261,7 +261,13 @@ case "$VARIANT" in
       note "astra_config_diffs=$(grep -c '^DIFF' "$OUT_DIR/logs/astra-config-check.txt" || true)"
 
       echo 0 > "$O97/.version"
-      "${M97[@]}" Image modules > "$OUT_DIR/logs/release97-build.log" 2>&1 || { tail -60 "$OUT_DIR/logs/release97-build.log"; exit 1; }
+      "${M97[@]}" Image modules > "$OUT_DIR/logs/release97-build.log" 2>&1 || {
+        echo "=== Error lines from release97-build.log ==="
+        grep -nE 'error:|ERROR:|Error [0-9]|You should integrate|lost |missing|undefined|fatal' "$OUT_DIR/logs/release97-build.log" | tail -n 40 || true
+        echo "=== Last 40 lines of release97-build.log ==="
+        tail -n 40 "$OUT_DIR/logs/release97-build.log"
+        exit 1
+      }
 
       IMAGE_PATH="$O97/arch/arm64/boot/Image"
       KERNEL_CONFIG_PATH="$O97/.config"
