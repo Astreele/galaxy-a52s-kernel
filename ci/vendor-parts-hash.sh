@@ -12,6 +12,7 @@ ROM_DTBO="${5:-}"
 
 {
   echo "variant=$VARIANT"
+  echo "source_ref=${SOURCE_REF:-main}"
   echo "krel=$KREL"
   if [ -n "$ROM_DTBO" ] && [ -f "$ROM_DTBO" ]; then
     echo "rom_dtbo=$(sha256sum "$ROM_DTBO" | awk '{print $1}')"
@@ -24,9 +25,9 @@ ROM_DTBO="${5:-}"
     [ -f "$f" ] && echo "ci:$(basename "$f")=$(sha256sum "$f" | awk '{print $1}')"
   done
 
-  # Astra overlays (patches/configs/apply-astra.sh)
+  # Astra overlays (only included when building the astra branch)
   ASTRA_DIR="$(dirname "$CI_DIR")/astra"
-  if [ -d "$ASTRA_DIR" ]; then
+  if [ "${SOURCE_REF:-main}" = "astra" ] && [ -d "$ASTRA_DIR" ]; then
     find "$ASTRA_DIR" -type f ! -name '*.md' | LC_ALL=C sort | xargs -r sha256sum
   fi
 

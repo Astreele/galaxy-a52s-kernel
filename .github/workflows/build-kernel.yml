@@ -29,10 +29,13 @@ on:
         default: true
         type: boolean
       source_ref:
-        description: 'Branch, tag, or SHA containing upstream kernel sources (keep main untouched)'
-        required: false
-        default: 'main'
-        type: string
+        description: 'Target branch to build from (main = clean upstream, astra = BakaSU/SUSFS 2.4/NoMount/Droidspaces)'
+        required: true
+        default: 'astra'
+        type: choice
+        options:
+          - astra
+          - main
       rom_images_repo:
         description: 'Git repo URL with ROM boot.img, vendor_boot.img, dtbo.img (leave empty to skip)'
         required: false
@@ -62,7 +65,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-kernel-${{ inputs.source_ref || 'main' }}
+  group: build-kernel-${{ inputs.source_ref || 'astra' }}
   cancel-in-progress: false
 
 jobs:
@@ -149,11 +152,11 @@ jobs:
           ref: ${{ github.ref }}
           fetch-depth: 1
 
-      - name: Checkout kernel sources (${{ inputs.source_ref || 'main' }})
+      - name: Checkout kernel sources (${{ inputs.source_ref || 'astra' }})
         uses: actions/checkout@v4
         with:
           path: work
-          ref: ${{ inputs.source_ref || 'main' }}
+          ref: ${{ inputs.source_ref || 'astra' }}
           fetch-depth: 1
 
       - name: Install host build dependencies
@@ -217,7 +220,7 @@ jobs:
       - name: Build ${{ matrix.variant }} (kernel, modules, vendor parts, TWRP zip)
         id: build
         env:
-          SOURCE_REF: ${{ inputs.source_ref || 'main' }}
+          SOURCE_REF: ${{ inputs.source_ref || 'astra' }}
           ROM_IMAGES_BRANCH: ${{ inputs.rom_images_branch || 'infinity-x' }}
           PACKAGING_MODE: ${{ inputs.packaging_mode }}
           FORCE_REBUILD_PARTS: ${{ inputs.force_rebuild_parts }}
@@ -241,7 +244,7 @@ jobs:
         run: |
           {
             echo "### Build: \`${{ matrix.variant }}\`"
-            echo "- Source ref: \`${{ inputs.source_ref || 'main' }}\`"
+            echo "- Source ref: \`${{ inputs.source_ref || 'astra' }}\`"
             echo "- ROM images: \`${{ inputs.rom_images_repo || '(none)' }}\` @ \`${{ inputs.rom_images_branch || 'infinity-x' }}\`"
             echo "- Packaging mode: \`${{ inputs.packaging_mode }}\`"
             echo "- Vendor parts rebuilt: \`${{ steps.build.outputs.parts_updated || 'false' }}\`"
@@ -300,13 +303,15 @@ jobs:
             fi
             variant="$(sed -n 's/^variant=//p' "$dir/meta.txt" | head -n 1)"
             rom_key="$(sed -n 's/^rom_key=//p' "$dir/meta.txt" | head -n 1)"
+            source_ref="$(sed -n 's/^source_ref=//p' "$dir/meta.txt" | head -n 1)"
+            [ -n "$source_ref" ] || source_ref="main"
             if [ -z "$variant" ] || [ -z "$rom_key" ]; then
               echo "::warning::Skipping $dir (missing variant or rom_key in meta.txt)"
               continue
             fi
-            mkdir -p "ci/generated/${rom_key}/${variant}"
-            cp -f "$dir"/* "ci/generated/${rom_key}/${variant}/"
-            UPDATED+=("${rom_key}/${variant}")
+            mkdir -p "ci/generated/${rom_key}/${source_ref}/${variant}"
+            cp -f "$dir"/* "ci/generated/${rom_key}/${source_ref}/${variant}/"
+            UPDATED+=("${rom_key}/${source_ref}/${variant}")
           done
 
           if [ "${#UPDATED[@]}" -eq 0 ]; then
