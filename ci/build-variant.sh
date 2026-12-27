@@ -331,16 +331,18 @@ case "$VARIANT" in
 
     (
       cd "$S97_MOD"
-      ARCH=arm64 LLVM="$C97/bin/" $EXT97 \
+      ARCH=arm64 LLVM="$C97/bin/" KCONFIG_EXT_PREFIX="$WORK_DIR/bsp612/soc-repo/" \
         scripts/kconfig/merge_config.sh -m -O "$LAH97" "$LAH97/.config" "$WORK_DIR/bsp612/lahaina_perf.fragment"
-    ) > "$OUT_DIR/logs/soc97-merge.log" 2>&1
-    "${M97_MOD[@]}" O="$LAH97" $EXT97 olddefconfig < /dev/null > "$OUT_DIR/logs/soc97-olddefconfig.log" 2>&1
-    "${M97_MOD[@]}" O="$LAH97" $EXT97 -j"$JOBS" modules_prepare > "$OUT_DIR/logs/soc97-prepare.log" 2>&1
+    ) > "$OUT_DIR/logs/soc97-merge.log" 2>&1 || { tail -n 30 "$OUT_DIR/logs/soc97-merge.log"; exit 1; }
+    "${M97_MOD[@]}" O="$LAH97" "$EXT97" olddefconfig < /dev/null > "$OUT_DIR/logs/soc97-olddefconfig.log" 2>&1 \
+      || { tail -n 30 "$OUT_DIR/logs/soc97-olddefconfig.log"; exit 1; }
+    "${M97_MOD[@]}" O="$LAH97" "$EXT97" -j"$JOBS" modules_prepare > "$OUT_DIR/logs/soc97-prepare.log" 2>&1 \
+      || { tail -n 40 "$OUT_DIR/logs/soc97-prepare.log"; exit 1; }
     cp -f "$O97_MOD/Module.symvers" "$LAH97/Module.symvers"
     ln -sfn "$O97_MOD/vmlinux" "$LAH97/vmlinux"
 
     # Re-stage soc-repo-staging against S97_MOD headers/sources so modules match 6.12.97
-    "${M97_MOD[@]}" O="$LAH97" $EXT97 KERNEL_SRC="$S97_MOD" \
+    "${M97_MOD[@]}" O="$LAH97" "$EXT97" KERNEL_SRC="$S97_MOD" \
       M="$WORK_DIR/bsp612/soc-repo-staging/build" -j"$JOBS" modules \
       2>&1 | tee "$OUT_DIR/logs/soc97-modules.log"
 
@@ -350,8 +352,8 @@ case "$VARIANT" in
     cp -f "$LAH97/.config" "$DIST_DIR/lahaina_perf.config"
 
     "${M97_MOD[@]}" O="$O97_MOD" INSTALL_MOD_PATH="$DIST_DIR" INSTALL_MOD_STRIP=1 modules_install \
-      > "$OUT_DIR/logs/gki97-modinstall.log" 2>&1
-    "${M97_MOD[@]}" O="$LAH97" $EXT97 KERNEL_SRC="$S97_MOD" \
+      > "$OUT_DIR/logs/gki97-modinstall.log" 2>&1 || { tail -n 30 "$OUT_DIR/logs/gki97-modinstall.log"; exit 1; }
+    "${M97_MOD[@]}" O="$LAH97" "$EXT97" KERNEL_SRC="$S97_MOD" \
       M="$WORK_DIR/bsp612/soc-repo-staging/build" INSTALL_MOD_PATH="$DIST_DIR" INSTALL_MOD_STRIP=1 \
       modules_install > "$OUT_DIR/logs/soc97-modinstall.log" 2>&1 || true
 
