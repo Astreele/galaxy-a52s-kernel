@@ -163,7 +163,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            bc bison build-essential ca-certificates cpio curl \
+            bc bison build-essential ca-certificates cmake cpio curl \
             device-tree-compiler dwarves flex git jq kmod \
             libdw-dev libelf-dev libncurses-dev libssl-dev lz4 \
             pkg-config python3 rsync tar unzip xz-utils zip zlib1g-dev zstd
@@ -177,13 +177,13 @@ jobs:
             ${{ github.workspace }}/host-tools
             ~/.rustup/toolchains
             ~/.cargo/bin
-          key: tc-${{ runner.os }}-${{ matrix.clang_key }}-v1
+          key: tc-${{ runner.os }}-${{ matrix.clang_key }}-v2
 
       - name: Fetch required toolchains & AOSP bootimg tools
         run: |
           chmod +x ci-scripts/ci/*.sh
-          pahole --version || true
           ci-scripts/ci/fetch-toolchains.sh "${{ matrix.variant }}"
+          "${HOST_TOOLS_DIR}/pahole/bin/pahole" --version || pahole --version || true
 
       - name: Fetch ROM images (optional/configurable)
         if: inputs.packaging_mode != 'artifacts-only' && inputs.rom_images_repo != ''

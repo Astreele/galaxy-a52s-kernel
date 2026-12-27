@@ -80,4 +80,24 @@ fetch_git_shallow "https://android.googlesource.com/platform/system/tools/mkboot
 fetch_git_shallow "https://android.googlesource.com/platform/external/avb" "$HOST_TOOLS_DIR/avb"
 fetch_git_shallow "https://android.googlesource.com/platform/system/libufdt" "$HOST_TOOLS_DIR/libufdt"
 
+# Build pahole v1.32 (matches CONFIG_PAHOLE_VERSION=132 in release97; Ubuntu 24.04 ships 1.25
+# which hits "Reached the limit of per-CPU variables: 4096" on Linux 6.12 BTF generation)
+if [ ! -x "$HOST_TOOLS_DIR/pahole/bin/pahole" ]; then
+  echo "[tc] building pahole v1.32..."
+  PAHOLE_SRC="$(mktemp -d "${TMPDIR:-/tmp}/pahole-src.XXXXXX")"
+  PAHOLE_BLD="$(mktemp -d "${TMPDIR:-/tmp}/pahole-bld.XXXXXX")"
+  git clone --depth 1 --branch v1.32 --recurse-submodules --shallow-submodules \
+    https://github.com/acmel/dwarves.git "$PAHOLE_SRC"
+  cmake -S "$PAHOLE_SRC" -B "$PAHOLE_BLD" \
+    -DCMAKE_INSTALL_PREFIX="$HOST_TOOLS_DIR/pahole" \
+    -DCMAKE_BUILD_TYPE=Release \
+    -D__LIB=lib \
+    -DBUILD_SHARED_LIBS=OFF
+  cmake --build "$PAHOLE_BLD" -j"$(nproc)"
+  cmake --install "$PAHOLE_BLD"
+  rm -rf "$PAHOLE_SRC" "$PAHOLE_BLD"
+fi
+export PATH="$HOST_TOOLS_DIR/pahole/bin:$PATH"
+echo "[tc] pahole: $(pahole --version)"
+
 echo "[tc] ready for ${VARIANT}"

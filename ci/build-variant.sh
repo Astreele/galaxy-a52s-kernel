@@ -31,7 +31,7 @@ fi
 
 export ANDROID_TREE
 export ANDROID_PREBUILTS="$ANDROID_TREE/prebuilts"
-export PATH="$HOME/.cargo/bin:$HOST_TOOLS_DIR/mkbootimg:$HOST_TOOLS_DIR/avb:$HOST_TOOLS_DIR/libufdt/utils/src:$PATH"
+export PATH="$HOST_TOOLS_DIR/pahole/bin:$HOME/.cargo/bin:$HOST_TOOLS_DIR/mkbootimg:$HOST_TOOLS_DIR/avb:$HOST_TOOLS_DIR/libufdt/utils/src:$PATH"
 
 mkdir -p "$OUT_DIR" "$OUT_DIR/logs" "$OUT_DIR/modules" "$OUT_DIR/dtb" "$OUT_DIR/configs"
 
