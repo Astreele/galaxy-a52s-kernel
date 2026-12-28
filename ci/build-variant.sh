@@ -169,7 +169,7 @@ build_extra_oot_modules() {
     KBUILD_EXTRA_SYMBOLS="$socsym" || true
 
   run_oot "adsp_factory" M="$WORK_DIR/drivers612/sensors-factory" \
-    KBUILD_EXTRA_SYMBOLS="$socsym" || true
+    KBUILD_EXTRA_SYMBOLS="$socsym $WORK_DIR/drivers612/power/Module.symvers" || true
 
   run_oot "bwcompat" M="$WORK_DIR/drivers612/realboot/modules/bwcompat" \
     KBUILD_EXTRA_SYMBOLS="$socsym" || true
