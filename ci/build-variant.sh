@@ -168,10 +168,24 @@ build_extra_oot_modules() {
   run_oot "dev_ril_bridge" M="$WORK_DIR/drivers612/conn/rild/drb" \
     KBUILD_EXTRA_SYMBOLS="$socsym" || true
 
+  run_oot "adsp_factory" M="$WORK_DIR/drivers612/sensors-factory" \
+    KBUILD_EXTRA_SYMBOLS="$socsym" || true
+
+  run_oot "bwcompat" M="$WORK_DIR/drivers612/realboot/modules/bwcompat" \
+    KBUILD_EXTRA_SYMBOLS="$socsym" || true
+
+  run_oot "volkey" M="$WORK_DIR/drivers612/realboot/modules/volkey" \
+    KBUILD_EXTRA_SYMBOLS="$socsym" || true
+
   rm -rf "$dsp_tmp"
   mkdir -p "$dsp_tmp"
   cp -a "$WORK_DIR/drivers612/realboot/modules/dspboot/." "$dsp_tmp/"
-  python3 -I - "$dsp_tmp/a52sxq_tunables.h" "$WORK_DIR/drivers612/busdcvs/busdcvs.conf" <<'PYEOF'
+  cat > "$dsp_tmp/extra.conf" <<'EOF'
+devices/system/cpu/cpuidle/current_governor qcom-cpu-lpm
+devices/system/cpu/qcom_lpm/parameters/sleep_disabled 0
+EOF
+  python3 -I - "$dsp_tmp/a52sxq_tunables.h" \
+    "$WORK_DIR/drivers612/busdcvs/busdcvs.conf" "$dsp_tmp/extra.conf" <<'PYEOF'
 import sys
 rows = []
 for f in sys.argv[2:]:

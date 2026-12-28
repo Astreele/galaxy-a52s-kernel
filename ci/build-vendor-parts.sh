@@ -179,6 +179,7 @@ if [ -n "$ROM_DTBO" ] && [ -f "$ROM_DTBO" ]; then
     "$ST/fingerprint.dtbo" "$ST/vibrator.dtbo" "$ST/nfc.dtbo"
 
   fdtput -t s "$ST/android-r02.dtb" /soc/qcom,pmic_glink/qcom,battery_charger status disabled
+  fdtput -t u "$ST/android-r02.dtb" /soc/qcom,msm-audio-apr/qcom,q6core-audio/sound qcom,wcn-btfm 1
   SWB=/soc/qcom,msm-audio-apr/qcom,q6core-audio/bolero-cdc
   for n in rx-macro@3200000/rx_swr_master tx-macro@3220000/tx_swr_master wsa-macro@3240000/wsa_swr_master; do
     fdtput -t x "$ST/android-r02.dtb" "$SWB/$n" qcom,swr-master-version 0x01060000
@@ -225,7 +226,7 @@ LM="$RD/lib/modules"
 mkdir -p "$LM"
 
 # Blocked test/dangerous modules (never shipped in real boot)
-BLOCK_RE='^(testguard|hhwdt|seaprobe|a52susp|qcom-dload-mode|gh_virt_wdt|qcom_wdt_core|tz_log_dlkm|phy-msm-ssusb-qmp)\.ko$'
+BLOCK_RE='^(testguard|hhwdt|seaprobe|a52susp|a52_modem_guard|qcom-dload-mode|gh_virt_wdt|qcom_wdt_core|tz_log_dlkm|phy-msm-ssusb-qmp)\.ko$'
 
 # Build an index of all built .ko files (dist GKI/soc-repo first, then OOT driver trees)
 declare -A KO_MAP=()
@@ -297,8 +298,18 @@ for mdir in modem radio; do
   done < "$lf"
 done
 
-# Always include sdhci/cqhci/eud/phy-generic/dspboot if built
-for extra in eud.ko phy-generic.ko qcom-cpufreq-hw.ko cqhci.ko sdhci-msm.ko a52sxq_dsp_boot.ko; do
+# Include sdhci/cqhci/eud/phy-generic, dspboot, LPM, sensors factory, bwcompat, BT SLIMbus,
+# USB audio/ethernet, thermal cooling, and SoC sleep/QRNG modules
+for extra in \
+  eud.ko phy-generic.ko qcom-cpufreq-hw.ko cqhci.ko sdhci-msm.ko \
+  a52sxq_dsp_boot.ko qcom_lpm.ko adsp_factory_dlkm.ko a52sxq_bwcompat.ko a52sxq_volkey.ko \
+  qcom_stats.ko qrng_dlkm.ko snd-usb-audio-qmi.ko \
+  bam_dma.ko slimbus.ko slim-qcom-ngd-ctrl.ko bt_fm_slim.ko \
+  mii.ko usbnet.ko cdc_ether.ko cdc_ncm.ko r8152.ko asix.ko ax88179_178a.ko \
+  thermal_pause.ko cpu_hotplug.ko qti_cpufreq_cdev.ko cpu_voltage_cooling.ko \
+  qti_devfreq_cdev.ko qcom-spmi-temp-alarm.ko bcl_pmic5.ko qti_qmi_cdev.ko \
+  qti_qmi_sensor.ko qcom-spmi-adc-tm5.ko
+do
   echo "$extra" >> "$LOAD_RAW"
 done
 
