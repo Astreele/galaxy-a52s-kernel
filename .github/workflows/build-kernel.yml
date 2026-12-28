@@ -257,12 +257,25 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload ${{ matrix.variant }} outputs
+      - name: Upload ${{ matrix.variant }} flashable TWRP zip
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: a52s-${{ matrix.variant }}-twrp-${{ github.run_number }}
+          path: |
+            ${{ env.OUT_DIR }}/zip/*-twrp.zip
+            ${{ env.OUT_DIR }}/zip/SHA256SUMS
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload ${{ matrix.variant }} build bundle (images, modules, configs, logs)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: a52sxq-${{ matrix.variant }}-${{ github.run_number }}
-          path: ${{ env.OUT_DIR }}
+          name: a52sxq-${{ matrix.variant }}-bundle-${{ github.run_number }}
+          path: |
+            ${{ env.OUT_DIR }}
+            !${{ env.OUT_DIR }}/zip
           if-no-files-found: warn
           retention-days: 14
 

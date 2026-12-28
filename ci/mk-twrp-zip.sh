@@ -38,8 +38,8 @@ Galaxy A52s 5G (SM-A528B, a52sxq) - ${VARIANT} (${KREL}, source ${SRC_SHA})
 Built automatically by GitHub Actions (ci-build branch) from kusti420/galaxy-a52s-kernel.
 
 Flashes kernel, vendor_boot (dtb + cmdline + first-stage modules), and dtbo over your ROM's
-existing images using a52boot, backing up the current partitions first.
-Always test carefully and keep a way back (restore zip / Download mode).
+existing images using a52boot. Keep your ROM's original boot/vendor_boot/dtbo images handy
+for recovery if needed.
 EOF
   # Note: update-binary reads the config filename 'a52s-k612.conf' for all MODE=ak zips.
   cat > "$d/a52s-k612.conf" <<EOF
@@ -75,13 +75,7 @@ kb="$(du -sk --apparent-size "$Z1" | cut -f1)"
 stage_meta "$Z1" ak "Galaxy A52s 5G ${VARIANT} (${KREL}, ${SRC_SHA})" $((kb * 2 + PARTS_KB * 2 + 80000 + 16384))
 write_sums "$Z1"
 
-Z2="$ST/restore"
-stage_meta "$Z2" akrestore "Restore ROM original boot/vendor_boot/dtbo backup" $((PARTS_KB * 2 + 16384))
-write_sums "$Z2"
-
 ZK="a52s-${VARIANT}-${SRC_SHA}-twrp.zip"
-ZS="a52s-${VARIANT}-restore-twrp.zip"
 (cd "$Z1" && zip -q -r -X "$OUT_ZIP_DIR/$ZK" .)
-(cd "$Z2" && zip -q -r -X "$OUT_ZIP_DIR/$ZS" .)
-(cd "$OUT_ZIP_DIR" && sha256sum "$ZK" "$ZS" > SHA256SUMS)
-echo "[zip] built $OUT_ZIP_DIR/$ZK and $ZS"
+(cd "$OUT_ZIP_DIR" && sha256sum "$ZK" > SHA256SUMS)
+echo "[zip] built $OUT_ZIP_DIR/$ZK"
