@@ -508,6 +508,8 @@ else
       "$AKH" mkvendor "$ROM_VBOOT" "$PARTS_DIR/vendor_boot.dtb" "$PARTS_DIR/vendor-cmdline.txt" \
         "$PARTS_DIR/vendor-ramdisk-a52.cpio.lz4" "$OUT_DIR/images/vendor_boot.img" 2>&1 | tee "$OUT_DIR/logs/a52boot-mkvendor.log"
       "$AKH" mkdtbo "$ROM_DTBO" "$PARTS_DIR/dtbo.raw" "$OUT_DIR/images/dtbo.img" 2>&1 | tee "$OUT_DIR/logs/a52boot-mkdtbo.log"
+      "$AKH" budget "$OUT_DIR/images/boot.img" "$OUT_DIR/images/vendor_boot.img" 2>&1 | tee "$OUT_DIR/logs/a52boot-budget.log" \
+        || note "WARNING: a52boot budget check failed (see logs/a52boot-budget.log)"
       PACK_STATUS="full-twrp-zip-and-3-images-built"
       note "repacked_images=images/{boot.img,vendor_boot.img,dtbo.img}"
     else
