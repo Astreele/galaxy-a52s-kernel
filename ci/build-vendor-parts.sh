@@ -263,7 +263,7 @@ if [ -f "$DIST_DIR/first-stage.a52sxq.list" ]; then
 fi
 
 # Stage order matching tested Android boot flow
-STAGE_ORDER="debug secure display kgsl kgsl2 dcvs cpufreq i2c nfc touch fingerprint power powerpd vibrator camera dsp wlanb audio wlan"
+STAGE_ORDER="debug secure display kgsl kgsl2 dcvs video cpufreq i2c nfc touch fingerprint power powerpd vibrator camera dsp wlanb audio wlan"
 for s in $STAGE_ORDER; do
   lf="$WORK_DIR/bsp618/android/stage-618/$s/load.list"
   [ -f "$lf" ] || continue
