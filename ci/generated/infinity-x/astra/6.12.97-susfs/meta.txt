@@ -1,0 +1,8 @@
+variant=6.12.97-susfs
+rom_key=infinity-x
+rom_images_branch=infinity-x
+source_ref=astra
+source_sha=95d06dd
+krel=6.12.97-Astra-4k-g11eb79be566c
+built_utc=2026-12-28T06:09:30Z
+inputs_sha256=972c3a6fec4082490d96474ea446e274e167fe1d1b25c1873b99951bd98e2c18
