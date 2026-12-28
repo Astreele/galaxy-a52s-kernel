@@ -318,6 +318,42 @@ done < "$LOAD_RAW"
 
 cp "$LM/modules.load" "$LM/modules.load.recovery"
 : > "$LM/modules.options"
+
+# Strip debug info + .BTF/.BTF.base from every UNSIGNED module (exact same approach as
+# drivers612/realboot/build-realboot.sh STRIP_BTF=1). Without this, OOT .ko files keep full
+# DWARF debug sections and vendor-ramdisk-a52.cpio.lz4 balloons to ~200 MiB (won't fit on
+# GitHub or the phone's 96 MiB vendor_boot partition).
+STRIP_BIN=""
+OBJCOPY_BIN=""
+for tc in clang-r547379 clang-r596125; do
+  if [ -x "${ANDROID_TREE:-}/prebuilts/clang/host/linux-x86/$tc/bin/llvm-strip" ]; then
+    STRIP_BIN="${ANDROID_TREE}/prebuilts/clang/host/linux-x86/$tc/bin/llvm-strip"
+    OBJCOPY_BIN="${ANDROID_TREE}/prebuilts/clang/host/linux-x86/$tc/bin/llvm-objcopy"
+    break
+  fi
+done
+[ -n "$STRIP_BIN" ] || STRIP_BIN="$(command -v llvm-strip || command -v strip || true)"
+[ -n "$OBJCOPY_BIN" ] || OBJCOPY_BIN="$(command -v llvm-objcopy || command -v objcopy || true)"
+
+BEFORE_MB=$(( $(du -sb "$LM" | cut -f1) / 1048576 ))
+STRIPPED_CNT=0
+if [ -n "$STRIP_BIN" ]; then
+  for k in "$LM"/*.ko; do
+    [ -f "$k" ] || continue
+    # Never edit signed GKI modules (would invalidate their appended signature)
+    if tail -c 28 "$k" | grep -q 'Module signature appended'; then
+      continue
+    fi
+    "$STRIP_BIN" --strip-debug "$k" 2>/dev/null || true
+    if [ -n "$OBJCOPY_BIN" ]; then
+      "$OBJCOPY_BIN" --remove-section=.BTF --remove-section=.BTF.base "$k" "$k.nobtf" 2>/dev/null && mv "$k.nobtf" "$k" || rm -f "$k.nobtf"
+    fi
+    STRIPPED_CNT=$((STRIPPED_CNT + 1))
+  done
+fi
+AFTER_MB=$(( $(du -sb "$LM" | cut -f1) / 1048576 ))
+log "stripped $STRIPPED_CNT unsigned modules: ${BEFORE_MB} MiB -> ${AFTER_MB} MiB"
+
 # Android 17 BPF loader version override (required in vendor_boot ramdisk to avoid netd1shot reboot)
 KVER_BASE="$(printf '%s' "$KREL" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
 [ -n "$KVER_BASE" ] || KVER_BASE="6.12.97"
@@ -357,7 +393,14 @@ for f in vendor_boot.dtb vendor-cmdline.txt vendor-ramdisk-a52.cpio.lz4 dtbo.raw
   [ -s "$PARTS_OUT/$f" ] || { echo "ERROR: generated $f is missing or empty" >&2; exit 1; }
   sz="$(stat -c %s "$PARTS_OUT/$f")"
   log "  $f: $sz bytes"
-  [ "$sz" -lt 99614720 ] || { echo "ERROR: $f exceeds 95 MiB GitHub limit ($sz bytes)" >&2; exit 1; }
+  if [ "$sz" -ge 99614720 ]; then
+    echo "ERROR: $f exceeds 95 MiB GitHub limit ($sz bytes)" >&2
+    if [ "$f" = "vendor-ramdisk-a52.cpio.lz4" ]; then
+      echo "Top 10 largest modules in ramdisk:" >&2
+      ls -lhS "$LM"/*.ko | head -n 10 >&2 || true
+    fi
+    exit 1
+  fi
 done
 
 log "done generating all 4 parts"
