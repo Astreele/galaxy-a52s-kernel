@@ -105,6 +105,96 @@ collect_modules_tar() {
   fi
 }
 
+# Build the 9 Samsung/A52s OOT modules not covered by tools/rebuild-612-modules.sh:
+#   camera.ko (+ sm5714_fled_stub.ko symvers), fingerprint_sysfs.ko, fingerprint.ko,
+#   nfc_sec.ko, sec_vibrator.ko, dc_vibrator.ko, qcom_pd_mapper_a52.ko,
+#   dev_ril_bridge.ko, a52sxq_dsp_boot.ko.
+build_extra_oot_modules() {
+  local ksrc="$1" kout="$2" llvm_bin="$3" krel="$4"
+  local socsym="$WORK_DIR/bsp612/soc-repo-staging/build/Module.symvers"
+  local ionsym="$WORK_DIR/drivers612/secure/ioncompat/Module.symvers"
+  local fleddir="$WORK_DIR/drivers612/camera/deps/sm5714-fled-stub"
+  local fledsym="$fleddir/Module.symvers"
+  local camdir="$WORK_DIR/drivers612/camera/work/drivers"
+  local dsp_tmp="$WORK_DIR/work/dspboot-build"
+  local logdir="$OUT_DIR/logs/extra-oot"
+  mkdir -p "$logdir"
+
+  local kmake=(env KBUILD_BUILD_USER=android-build KBUILD_BUILD_HOST=localhost
+    make -C "$ksrc" ARCH=arm64 "LLVM=$llvm_bin" "O=$kout"
+    KBUILD_GENDWARFKSYMS_STABLE=1 "-j$JOBS")
+  [ -n "$krel" ] && kmake+=("KERNELRELEASE=$krel")
+
+  run_oot() {
+    local name="$1"; shift
+    if "${kmake[@]}" "$@" modules > "$logdir/${name}.log" 2>&1; then
+      echo "ok   extra/$name"
+    else
+      echo "FAIL extra/$name (log $logdir/${name}.log)"
+      tail -n 25 "$logdir/${name}.log" || true
+      return 1
+    fi
+  }
+
+  run_oot "sm5714_fled_stub" M="$fleddir" || true
+  if [ -d "$camdir" ]; then
+    run_oot "camera" M="$camdir" \
+      KBUILD_EXTRA_SYMBOLS="$socsym $ionsym $fledsym" \
+      CAM_EXTRA_CFLAGS="-I$WORK_DIR/bsp612/soc-repo/include -I$WORK_DIR/bsp612/soc-repo/include/uapi" \
+      CONFIG_SPECTRA_CAMERA=m CONFIG_SPECTRA_ISP=y CONFIG_SPECTRA_SENSOR=y \
+      CONFIG_SPECTRA_ICP=y CONFIG_SPECTRA_JPEG=y CONFIG_SPECTRA_LRME=y \
+      CONFIG_CAMERA_FRAME_CNT_DBG=y CONFIG_SAMSUNG_OIS_MCU_STM32=y \
+      CONFIG_QCOM_CX_IPEAK= CONFIG_QCOM_BUS_SCALING= \
+      CONFIG_MSM_GLOBAL_SYNX= CONFIG_LEDS_QPNP_FLASH_V2= || true
+  fi
+
+  run_oot "fingerprint" M="$WORK_DIR/drivers612/fingerprint/src" \
+    KBUILD_EXTRA_SYMBOLS="$socsym" || true
+
+  run_oot "nfc" M="$WORK_DIR/drivers612/nfc/src" \
+    KBUILD_EXTRA_SYMBOLS="$socsym" || true
+
+  run_oot "vibrator" M="$WORK_DIR/drivers612/vibrator/src" \
+    KBUILD_EXTRA_SYMBOLS="$socsym" || true
+
+  if run_oot "pdmapper" M="$WORK_DIR/drivers612/hwbringup/pdmapper" \
+      SOCINCLUDE="-I$WORK_DIR/bsp612/soc-repo/include -I$WORK_DIR/bsp612/soc-repo/include/uapi" \
+      KBUILD_EXTRA_SYMBOLS="$socsym"; then
+    [ -f "$WORK_DIR/drivers612/hwbringup/pdmapper/qcom_pd_mapper.ko" ] && \
+      cp -f "$WORK_DIR/drivers612/hwbringup/pdmapper/qcom_pd_mapper.ko" \
+            "$WORK_DIR/drivers612/hwbringup/pdmapper/qcom_pd_mapper_a52.ko"
+  fi
+
+  run_oot "dev_ril_bridge" M="$WORK_DIR/drivers612/conn/rild/drb" \
+    KBUILD_EXTRA_SYMBOLS="$socsym" || true
+
+  rm -rf "$dsp_tmp"
+  mkdir -p "$dsp_tmp"
+  cp -a "$WORK_DIR/drivers612/realboot/modules/dspboot/." "$dsp_tmp/"
+  python3 -I - "$dsp_tmp/a52sxq_tunables.h" "$WORK_DIR/drivers612/busdcvs/busdcvs.conf" <<'PYEOF'
+import sys
+rows = []
+for f in sys.argv[2:]:
+    for l in open(f):
+        l = l.strip()
+        if not l or l.startswith('#'):
+            continue
+        p, _, v = l.partition(' ')
+        v = v.strip()
+        assert p and v and '"' not in v and '\\' not in v, l
+        rows.append('\t{ "/sys/%s", "%s" },' % (p, v))
+open(sys.argv[1], 'w').write(
+    '/* generated from busdcvs.conf */\n'
+    'static const struct a52_tunable a52_tunables[] = {\n' +
+    '\n'.join(rows) + '\n};\n'
+)
+PYEOF
+  echo 'ccflags-y += -DA52_TUNABLES' >> "$dsp_tmp/Kbuild"
+  if run_oot "dspboot" M="$dsp_tmp" KBUILD_EXTRA_SYMBOLS="$socsym"; then
+    cp -f "$dsp_tmp/a52sxq_dsp_boot.ko" "$WORK_DIR/drivers612/realboot/modules/dspboot/a52sxq_dsp_boot.ko"
+  fi
+}
+
 cd "$WORK_DIR"
 
 case "$VARIANT" in
@@ -142,6 +232,9 @@ case "$VARIANT" in
     [ -d "$DIST_DIR/dtb" ] && cp -a "$DIST_DIR/dtb/." "$OUT_DIR/dtb/"
     [ -d "$DIST_DIR/lib/modules" ] && KREL="$(ls "$DIST_DIR/lib/modules" | head -n 1)"
     collect_modules_tar "$DIST_DIR/lib/modules" "gki-and-soc-${KREL:-6.12}"
+
+    build_extra_oot_modules "$WORK_DIR/bsp612/kernel" "$WORK_DIR/bsp612/out/lahaina" \
+      "$ANDROID_TREE/prebuilts/clang/host/linux-x86/clang-r547379/bin/" "${KREL:-}"
 
     mkdir -p "$OUT_DIR/modules/oot-ko"
     find "$WORK_DIR/drivers612" "$WORK_DIR/samsung612" -name '*.ko' -exec cp -n {} "$OUT_DIR/modules/oot-ko/" \; || true
@@ -407,6 +500,8 @@ case "$VARIANT" in
       rm -f "$WORK_DIR/bsp612/kernel" "$WORK_DIR/bsp612/out/lahaina"
       [ -e "$ORIG_BK" ] && mv "$ORIG_BK" "$WORK_DIR/bsp612/kernel"
       [ -e "$ORIG_LAH" ] && mv "$ORIG_LAH" "$WORK_DIR/bsp612/out/lahaina"
+
+      build_extra_oot_modules "$S97_MOD" "$LAH97" "$C97/bin/" "$KREL"
 
       mkdir -p "$OUT_DIR/modules/oot-ko"
       find "$WORK_DIR/drivers612" "$WORK_DIR/samsung612" -name '*.ko' -exec cp -n {} "$OUT_DIR/modules/oot-ko/" \; 2>/dev/null || true

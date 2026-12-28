@@ -297,8 +297,8 @@ for mdir in modem radio; do
   done < "$lf"
 done
 
-# Always include sdhci/cqhci/eud/phy-generic if built
-for extra in eud.ko phy-generic.ko qcom-cpufreq-hw.ko cqhci.ko sdhci-msm.ko; do
+# Always include sdhci/cqhci/eud/phy-generic/dspboot if built
+for extra in eud.ko phy-generic.ko qcom-cpufreq-hw.ko cqhci.ko sdhci-msm.ko a52sxq_dsp_boot.ko; do
   echo "$extra" >> "$LOAD_RAW"
 done
 

@@ -30,6 +30,11 @@ stage_meta() {
   local d="$1" mode="$2" title="$3" need_kb="$4"
   mkdir -p "$d/META-INF/com/google/android" "$d/META-INF/com/android" "$d/bin"
   install -m 0755 "$TWRP_DIR/update-binary" "$d/META-INF/com/google/android/update-binary"
+  # Remove the backup/restore mechanism entirely from the CI zip
+  sed -i \
+    -e '/^[[:space:]]*do_backup_ak$/d' \
+    -e 's/Rollback: flash the restore zip (it writes the backup back), or your ROM'\''s own images\./Rollback: flash your ROM'\''s own boot, vendor_boot, and dtbo images./' \
+    "$d/META-INF/com/google/android/update-binary"
   install -m 0644 "$TWRP_DIR/updater-script" "$d/META-INF/com/google/android/updater-script"
   printf 'ota-type=BLOCK\npre-device=a52sxq\n' > "$d/META-INF/com/android/metadata"
   install -m 0755 "$A52BOOT_ARM64" "$d/bin/a52boot"
