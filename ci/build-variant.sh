@@ -582,22 +582,14 @@ set_gh_output "parts_updated" "$PARTS_UPDATED"
 set_gh_output "parts_hash" "$WANT_HASH"
 set_gh_output "rom_key" "$ROM_KEY"
 
-# ------------------------------------------------------------------ Packaging: TWRP zip + repacked images
+# ------------------------------------------------------------------ Packaging: repacked images + Ghost-format TWRP zip
 if [ "$PACKAGING_MODE" = "artifacts-only" ]; then
   PACK_STATUS="skipped (packaging_mode=artifacts-only)"
 else
   A52DIR="$WORK_DIR/drivers612/realboot/anykernel/a52boot"
-  if build_a52boot; then
-    AKH="$A52DIR/out/a52boot-host"
-    AKA="$A52DIR/out/a52boot-arm64"
-
-    # Build full TWRP recovery zip + restore zip for BOTH 6.12.* AND 6.18.*
-    SRC_SHA="$SRC_SHA" "$CI_DIR/mk-twrp-zip.sh" "$VARIANT" "${KREL:-unknown}" \
-      "$OUT_DIR/Image" "$PARTS_DIR" "$AKA" "$WORK_DIR" "$OUT_DIR/zip" 2>&1 | tee "$OUT_DIR/logs/mk-twrp-zip.log"
-    PACK_STATUS="full-twrp-zip-built"
-
-    # Also repack raw boot.img, vendor_boot.img, dtbo.img if rom_images_repo supplied them
-    if [ -n "$ROM_BOOT" ] && [ -n "$ROM_VBOOT" ] && [ -n "$ROM_DTBO" ]; then
+  if [ -n "$ROM_BOOT" ] && [ -n "$ROM_VBOOT" ] && [ -n "$ROM_DTBO" ]; then
+    if build_a52boot; then
+      AKH="$A52DIR/out/a52boot-host"
       mkdir -p "$OUT_DIR/images"
       "$AKH" mkboot "$ROM_BOOT" "$OUT_DIR/Image" "$OUT_DIR/images/boot.img" 2>&1 | tee "$OUT_DIR/logs/a52boot-mkboot.log"
       "$AKH" mkvendor "$ROM_VBOOT" "$PARTS_DIR/vendor_boot.dtb" "$PARTS_DIR/vendor-cmdline.txt" \
@@ -605,13 +597,21 @@ else
       "$AKH" mkdtbo "$ROM_DTBO" "$PARTS_DIR/dtbo.raw" "$OUT_DIR/images/dtbo.img" 2>&1 | tee "$OUT_DIR/logs/a52boot-mkdtbo.log"
       "$AKH" budget "$OUT_DIR/images/boot.img" "$OUT_DIR/images/vendor_boot.img" 2>&1 | tee "$OUT_DIR/logs/a52boot-budget.log" \
         || note "WARNING: a52boot budget check failed (see logs/a52boot-budget.log)"
-      PACK_STATUS="full-twrp-zip-and-3-images-built"
+
+      SRC_SHA="$SRC_SHA" "$CI_DIR/mk-twrp-zip.sh" "$VARIANT" "${KREL:-unknown}" \
+        "$OUT_DIR/images" "$OUT_DIR/zip" 2>&1 | tee "$OUT_DIR/logs/mk-twrp-zip.log"
+      PACK_STATUS="ghost-twrp-zip-and-3-images-built"
       note "repacked_images=images/{boot.img,vendor_boot.img,dtbo.img}"
     else
-      note "rom_images_missing=true (TWRP zip built; raw repacked images skipped)"
+      PACK_STATUS="a52boot-build-failed"
+      if [ "$PACKAGING_MODE" = "zip-required" ]; then
+        note "packaging=$PACK_STATUS"
+        exit 1
+      fi
     fi
   else
-    PACK_STATUS="a52boot-build-failed"
+    note "rom_images_missing=true (Ghost-format TWRP zip requires boot.img, vendor_boot.img, dtbo.img from rom_images_repo)"
+    PACK_STATUS="skipped (rom_images_missing)"
     if [ "$PACKAGING_MODE" = "zip-required" ]; then
       note "packaging=$PACK_STATUS"
       exit 1
