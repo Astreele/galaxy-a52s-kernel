@@ -332,12 +332,25 @@ case "$VARIANT" in
     # A fresh checkout has no git-ignored bsp618/survey-src or bsp618/src. Build the GKI first
     # (it needs only ack/), then the port tree (port618.py reads out-survey/gki/Module.symvers),
     # then the lahaina module config against bsp618/src.
-    bsp618/build-survey.sh gki 2>&1 | tee "$OUT_DIR/logs/bsp618-gki.log"
+    if ! bsp618/build-survey.sh gki 2>&1 | tee "$OUT_DIR/logs/bsp618-gki.log"; then
+      mkdir -p "$OUT_DIR/logs/survey"
+      cp -a "$WORK_DIR/bsp618/out-survey/logs/." "$OUT_DIR/logs/survey/" 2>/dev/null || true
+      echo "=== gki failed ==="
+      tail -n 30 "$OUT_DIR/logs/survey/merge_astra.log" 2>/dev/null || true
+      grep -nE 'error:|Error [0-9]|ERROR:|fatal|No such file|undefined' "$OUT_DIR/logs/survey/gki.log" 2>/dev/null | tail -n 40 || true
+      tail -n 30 "$OUT_DIR/logs/survey/gki.log" 2>/dev/null || true
+      exit 1
+    fi
+    mkdir -p "$OUT_DIR/logs/survey"
+    cp -a "$WORK_DIR/bsp618/out-survey/logs/." "$OUT_DIR/logs/survey/" 2>/dev/null || true
     bsp618/port/build618.sh port 2>&1 | tee "$OUT_DIR/logs/bsp618-port-init.log"
     SURVEY_SRC="$WORK_DIR/bsp618/src" SURVEY_LOGS="$WORK_DIR/bsp618/out-port/logs" \
       SURVEY_RESULTS="$WORK_DIR/bsp618/out-port" \
       bsp618/build-survey.sh config 2>&1 | tee "$OUT_DIR/logs/bsp618-kernel.log"
     bsp618/port/build618.sh soc drivers report 2>&1 | tee "$OUT_DIR/logs/bsp618-port.log"
+    mkdir -p "$OUT_DIR/logs/port"
+    cp -a "$WORK_DIR/bsp618/out-port/logs/." "$OUT_DIR/logs/port/" 2>/dev/null || true
+    cp -a "$WORK_DIR/bsp618/out-port/"*.json "$WORK_DIR/bsp618/out-port/"*.md "$WORK_DIR/bsp618/out-port/report.txt" "$OUT_DIR/logs/" 2>/dev/null || true
     bsp618/android/mkdist-618.sh 2>&1 | tee "$OUT_DIR/logs/bsp618-mkdist.log"
     # dsp stage loads qcom_pd_mapper_a52.ko; the 6.18 build makes qcom_pd_mapper.ko (soc-repo)
     PDKO="$WORK_DIR/bsp618/src/bsp612/soc-repo-staging/drivers/soc/qcom/qcom_pd_mapper.ko"

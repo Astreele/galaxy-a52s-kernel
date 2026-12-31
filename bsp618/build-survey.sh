@@ -65,7 +65,14 @@ gki() {
     $K O="$O/gki" olddefconfig > "$L/olddefconfig.log" 2>&1
     astra_config_check "$O/gki/.config"
   fi
-  $K O="$O/gki" -j"$J" Image modules > "$L/gki.log" 2>&1; echo "gki rc=$?"
+  $K O="$O/gki" -j"$J" Image modules > "$L/gki.log" 2>&1; local rc=$?
+  echo "gki rc=$rc"
+  if [ "$rc" != 0 ]; then
+    echo '--- merge_astra.log ---'; tail -n 20 "$L/merge_astra.log" 2>/dev/null || true
+    echo '--- olddefconfig.log ---'; tail -n 30 "$L/olddefconfig.log" 2>/dev/null || true
+    echo '--- gki.log ---'; grep -nE 'error:|Error [0-9]|ERROR:|fatal|No such file|undefined' "$L/gki.log" | tail -n 40 || true
+    tail -n 30 "$L/gki.log" || true
+  fi
   [ -f "$O/gki/arch/arm64/boot/Image" ] && [ -f "$O/gki/Module.symvers" ]
 }
 
