@@ -55,6 +55,10 @@ if os.environ.get('SURVEY_SRC'):
         ('vibrator', 'drivers612/vibrator/src', ['drivers/vibrator.log']),
         ('realboot/dspboot', 'drivers612/realboot/modules/dspboot', ['drivers/dspboot.log']),
         ('hhwdt', 'modules/hhwdt', ['drivers/hhwdt.log']),
+        ('sensors-factory', 'drivers612/sensors-factory', ['drivers/sensors-factory.log']),
+        ('bwcompat', 'drivers612/realboot/modules/bwcompat', ['drivers/bwcompat.log']),
+        ('volkey', 'drivers612/realboot/modules/volkey', ['drivers/volkey.log']),
+        ('samsung-oneui', 'drivers612/samsung-oneui', ['drivers/oneui_*.log']),
     ]
 SKIP = ('/donors/', '/androidboot/out/', '/hwbringup/pack', '/wifibt/pack', '/out/')
 
@@ -74,12 +78,15 @@ def rel(p):
 
 
 def expected(d612):
+    # Prefer the 6.12 build tree (all modules, including failed ones); a fresh CI checkout has
+    # no 6.12 .mod files, so fall back to the .mod files the current build wrote in S.
     mods = {}
-    for f in glob.glob(os.path.join(R, d612, '**', '*.mod'), recursive=True):
-        if any(s in f for s in SKIP):
-            continue
-        objs = [rel(l.strip()) for l in open(f) if l.strip()]
-        mods[rel(f)[:-4]] = objs  # repo-relative module path without extension
+    for root in (R, S):
+        for f in glob.glob(os.path.join(root, d612, '**', '*.mod'), recursive=True):
+            if any(s in f for s in SKIP):
+                continue
+            objs = [rel(l.strip()) for l in open(f) if l.strip()]
+            mods.setdefault(rel(f)[:-4], objs)  # repo-relative module path without extension
     return mods
 
 
@@ -154,6 +161,9 @@ def main():
     report = {'sets': []}
     dp = os.path.join(O, 'dropped.json')
     dropped = json.load(open(dp)) if os.path.exists(dp) else {}
+    if not glob.glob(os.path.join(R, 'bsp612', 'soc-repo-staging', '**', '*.mod'), recursive=True):
+        print('NOTE: 6.12 .mod files are absent; expected modules come from the current build tree '
+              '(modules that failed before modpost cannot be counted)')
     for name, d612, logs in SETS:
         mods = expected(d612)
         errs, failed_objs, modpost = parse_logs(logs, resolver(name, d612))

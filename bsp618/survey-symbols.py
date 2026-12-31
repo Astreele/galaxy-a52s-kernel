@@ -16,6 +16,8 @@ SKIP = ('/donors/', '/androidboot/out/', '/out/')
 def symvers(paths):
     d = {}
     for p in paths:
+        if not os.path.isfile(p):
+            continue  # e.g. no bsp612/out build in CI: classify without the 6.12 symbols
         for l in open(p):
             a = l.rstrip('\n').split('\t')
             if len(a) >= 4:
@@ -51,6 +53,9 @@ out = {k: {s: sorted(v) for s, v in d.items()} for k, d in miss.items()}
 out['namespace'] = [{'sym': a, 'ns612': b, 'ns618': c, 'modules': sorted(v)} for (a, b, c), v in ns.items()]
 json.dump(out, open(os.path.join(RS, 'symbols.json'), 'w'), indent=1)
 print(f"{len(built)} built .ko checked")
+if not (g12 or ours12):
+    print('NOTE: 6.12 Module.symvers are absent; cascade/gki-gap cannot be classified '
+          '(all unmatched symbols are listed under other)')
 for k in ('cascade', 'gki-gap', 'other'):
     d = miss.get(k, {})
     mods = set(x for v in d.values() for x in v)
