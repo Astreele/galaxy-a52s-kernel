@@ -877,6 +877,20 @@ def main():
     drop()
     if '--no-stage' not in args:
         stage()
+        # Post-stage patches target files that only exist after stage() (e.g. ACK sources
+        # pulled into soc-repo-staging by UPSTREAM). Apply them now, against bsp618/src.
+        psd = os.path.join(PORT, 'patches', 'post-stage')
+        if os.path.isdir(psd):
+            for f in sorted(os.listdir(psd)):
+                if not f.endswith('.patch'):
+                    continue
+                r = subprocess.run(['patch', '-p1', '-d', SRC, '--forward', '--batch', '-s',
+                                    '-i', os.path.join(psd, f)],
+                                   capture_output=True, text=True)
+                if r.returncode:
+                    sys.exit(f'port618: post-stage patch {f} does not apply:\n{r.stdout}{r.stderr}')
+                stats['patch'] += 1
+                log_edit('patch', os.path.join(SRC, f), 1)
     with open(os.path.join(OUT, 'port618.log'), 'w') as lg:
         lg.write('# rule: files changed, edit sites\n')
         for k in sorted(stats):
