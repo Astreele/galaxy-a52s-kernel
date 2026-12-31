@@ -28,9 +28,13 @@ SYM="$PRJ/bsp612/soc-repo-staging/build/Module.symvers"
 # with another CRC: a camera.ko built against it fails to load ("disagrees about version of symbol
 # ion_alloc", rehearsal rh612p2a40 2026-11-18).
 IONDEF=$PRJ/drivers612/secure/ioncompat/Module.symvers; [ -f "$IONDEF" ] || IONDEF=$HERE/deps/ioncompat/Module.symvers
+# sm5714_fled_* is exported by leds-sm5714-fled.ko (drivers612/power, loaded before camera in
+# stage camera). Link against it when built; deps/sm5714-fled-stub is only the bring-up fallback
+# (the stub's module name in depends= is not loaded on the phone).
+FLEDDEF=$PRJ/drivers612/power/Module.symvers; [ -f "$FLEDDEF" ] || FLEDDEF=$HERE/deps/sm5714-fled-stub/Module.symvers
 KBUILD_BUILD_USER=android-build KBUILD_BUILD_HOST=localhost make -C "$PRJ/bsp612/kernel" ARCH=arm64 \
 	LLVM=$LLVM O="$PRJ/bsp612/out/lahaina" M="$W/drivers" \
-	KBUILD_EXTRA_SYMBOLS="$SYM ${ION_SYMVERS:-$IONDEF} ${FLED_SYMVERS:-$HERE/deps/sm5714-fled-stub/Module.symvers}" \
+	KBUILD_EXTRA_SYMBOLS="$SYM ${ION_SYMVERS:-$IONDEF} ${FLED_SYMVERS:-$FLEDDEF}" \
 	CONFIG_SPECTRA_CAMERA=m CONFIG_SPECTRA_ISP=y CONFIG_SPECTRA_SENSOR=y CONFIG_SPECTRA_ICP=y \
 	CONFIG_SPECTRA_JPEG=y CONFIG_SPECTRA_LRME=y \
 	CONFIG_CAMERA_FRAME_CNT_DBG=y CONFIG_SAMSUNG_OIS_MCU_STM32=y \

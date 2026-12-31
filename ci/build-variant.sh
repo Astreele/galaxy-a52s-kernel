@@ -106,15 +106,16 @@ collect_modules_tar() {
 }
 
 # Build the 9 Samsung/A52s OOT modules not covered by tools/rebuild-612-modules.sh:
-#   camera.ko (+ sm5714_fled_stub.ko symvers), fingerprint_sysfs.ko, fingerprint.ko,
-#   nfc_sec.ko, sec_vibrator.ko, dc_vibrator.ko, qcom_pd_mapper_a52.ko,
-#   dev_ril_bridge.ko, a52sxq_dsp_boot.ko.
+#   camera.ko (linked against leds-sm5714-fled.ko when power is built, else the stub),
+#   fingerprint_sysfs.ko, fingerprint.ko, nfc_sec.ko, sec_vibrator.ko, dc_vibrator.ko,
+#   qcom_pd_mapper_a52.ko, dev_ril_bridge.ko, a52sxq_dsp_boot.ko.
 build_extra_oot_modules() {
   local ksrc="$1" kout="$2" llvm_bin="$3" krel="$4"
   local socsym="$WORK_DIR/bsp612/soc-repo-staging/build/Module.symvers"
   local ionsym="$WORK_DIR/drivers612/secure/ioncompat/Module.symvers"
   local fleddir="$WORK_DIR/drivers612/camera/deps/sm5714-fled-stub"
-  local fledsym="$fleddir/Module.symvers"
+  local fledsym="$WORK_DIR/drivers612/power/Module.symvers"
+  [ -f "$fledsym" ] || fledsym="$fleddir/Module.symvers"
   local camdir="$WORK_DIR/drivers612/camera/work/drivers"
   local dsp_tmp="$WORK_DIR/work/dspboot-build"
   local logdir="$OUT_DIR/logs/extra-oot"

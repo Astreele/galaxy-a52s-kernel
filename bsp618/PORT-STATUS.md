@@ -695,14 +695,28 @@ build log); after `mkramdisk-618.sh` DROP/ADD the runtime first stage is the sam
 6.12. Every `depends=` name not in a stage list is in GKI, an earlier stage, or the first-stage
 set (`qcom-scm`, `pinctrl-msm`, `qcom_aoss`, `mdt_loader`, `llcc-qcom`, `cmd-db`, `qcom_rpmh`,
 `qcom-dcvs`, `qcom-pmu-lib`, `qcom_scmi_client`, `sched-walt`, `socinfo`, `spmi-pmic-arb`,
-`qti-regmap-debugfs`, `qseecom_proxy`, `dwc3-msm`, `qrtr`). One stale label only: `camera.ko`
-records `sm5714_fled_stub` in `depends=`, but the camera stage loads `leds-sm5714-fled.ko`, which
-exports the same symbols (the 6.12 stub was replaced on 2026-11-14).
+`qti-regmap-debugfs`, `qseecom_proxy`, `dwc3-msm`, `qrtr`).
 
-No module needed by the current staged boot path is missing. Three optional paths are built but
-not in any stage yet: the modem stage (needed for cellular data once a modem test runs),
-Bluetooth audio (`slimbus`, `slim-qcom-ngd-ctrl`, `bt_fm_slim`) and USB-C audio offload
-(`snd-usb-audio-qmi`).
+Two packaging defects found in the run-46 vendor ramdisk (`2026-12-31`, fixed in the source):
+1. `KO_MAP` indexes the OOT tree alphabetically, so `camera/deps/ioncompat/ioncompat.ko` shadowed
+   `secure/ioncompat/ioncompat.ko` (c before s). The deps copy looks for generic `system` /
+   `system-uncached` heaps, but the 6.18 config has `CONFIG_DMABUF_HEAPS_SYSTEM/CMA` off and only
+   `qcom_dma_heaps` names (`qcom,system`, ...). `/dev/ion` allocation fails, and the camera.ko
+   linked against secure/ioncompat fails load with `disagrees about version of symbol ion_alloc`
+   (CRC `0x3f0cb210` vs `0x65b50e46`). Fix: `build-vendor-parts.sh` skips `*/drivers612/camera/deps/*`.
+2. `camera.ko` was linked against `camera/deps/sm5714-fled-stub/Module.symvers`, so `depends=`
+   recorded `sm5714_fled_stub` instead of `leds_sm5714_fled` (the module the camera stage loads).
+   Fix: `build-survey.sh` passes `FLED_SYMVERS=$S/drivers612/power/Module.symvers` to camera;
+   `camera/port.sh` and `build-variant.sh` prefer the power symvers and keep the stub as fallback.
+   Both fixes need the next workflow build; the existing run-46 zip still has the old files.
+
+No module needed by the current staged boot path is missing. The three optional paths now have
+separate staged lists, not added to `STAGE_ORDER` or the current boot path:
+`bsp618/android/stage-618/modem/load.list` (modem/data list + `dev_ril_bridge`),
+`bsp618/android/stage-618/btslim/load.list` (`bam_dma`, `slimbus`, `slim-qcom-ngd-ctrl`,
+`bt_fm_slim`, intended after `wlanb`) and `bsp618/android/stage-618/usbaudio/load.list`
+(`snd-usb-audio-qmi`, intended after `wlanb`). The existing packaging still picks these modules
+from the modem/radio lists and extras loop, unchanged.
 
 ## Android on 6.18: the kexec test pack (`bsp618/android/`, 2026-11-14)
 

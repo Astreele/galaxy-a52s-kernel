@@ -229,6 +229,10 @@ mkdir -p "$LM"
 BLOCK_RE='^(testguard|hhwdt|seaprobe|a52susp|a52_modem_guard|qcom-dload-mode|gh_virt_wdt|qcom_wdt_core|tz_log_dlkm|phy-msm-ssusb-qmp)\.ko$'
 
 # Build an index of all built .ko files (dist GKI/soc-repo first, then OOT driver trees)
+# camera/deps holds build-only stand-ins: its ioncompat.ko expects the generic system heaps
+# (the 6.18 config has only qcom_dma_heaps names) and has a different ion_alloc CRC, and its
+# sm5714-fled-stub is not loaded. Skip them so the loaded modules win: secure/ioncompat/ioncompat.ko
+# and power/leds-sm5714-fled.ko.
 declare -A KO_MAP=()
 index_ko() {
   local root="$1"
@@ -237,7 +241,7 @@ index_ko() {
     local base
     base="$(basename "$f")"
     [[ -n "${KO_MAP[$base]+x}" ]] || KO_MAP["$base"]="$f"
-  done < <(find "$root" -type f -name '*.ko' | LC_ALL=C sort)
+  done < <(find "$root" -type f -name '*.ko' ! -path '*/drivers612/camera/deps/*' | LC_ALL=C sort)
 }
 
 index_ko "$DIST_DIR/lib/modules"

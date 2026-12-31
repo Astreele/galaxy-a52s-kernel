@@ -191,8 +191,16 @@ drivers() {  # every module set of tools/rebuild-612-modules.sh + camera + debug
   # two copies export different CRCs (different includes -> different DWARF expansion of
   # struct dma_buf; genksyms on 6.12 gave both the same), and insmod refuses camera.ko
   # ("disagrees about version of symbol ion_alloc"). Link against the module that is loaded.
+  # Same for the flash LED: camera.ko imports sm5714_fled_* from leds-sm5714-fled.ko
+  # (drivers612/power, loaded before camera in stage camera), not the bring-up stub in
+  # camera/deps/sm5714-fled-stub. The stub stays only as fallback when power is not built.
   local ION=$S/drivers612/secure/ioncompat/Module.symvers
-  if [ -f "$ION" ]; then Sh drivers612/camera env ION_SYMVERS="$ION" ./port.sh build
+  local FLED=$S/drivers612/power/Module.symvers
+  local ENVS=()
+  [ -f "$ION" ] && ENVS+=(ION_SYMVERS="$ION")
+  [ -f "$FLED" ] && ENVS+=(FLED_SYMVERS="$FLED")
+  if [ "${#ENVS[@]}" -gt 0 ]; then
+    Sh drivers612/camera env "${ENVS[@]}" ./port.sh build
   else Sh drivers612/camera ./port.sh build; fi
 }
 

@@ -1,0 +1,9 @@
+# Bluetooth audio over SLIMbus stage list for 6.18 (separate staged list, NOT in
+# ci/build-vendor-parts.sh STAGE_ORDER yet, so the current boot path is unchanged).
+# Required order from drivers612/audio/BT-SLIM-HANDOFF.md: after wlanb (which ends with rfkill
+# and btpower) and before audio/machine_dlkm. DT must have qcom,wcn-btfm = <1> on the sound node
+# (build-vendor-parts sets it) and slim@3ac0000 enabled with the btfmslim-driver child.
+bam_dma.ko
+slimbus.ko
+slim-qcom-ngd-ctrl.ko
+bt_fm_slim.ko

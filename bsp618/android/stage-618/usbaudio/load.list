@@ -1,0 +1,5 @@
+# USB-C audio offload stage list for 6.18 (separate staged list, NOT in
+# ci/build-vendor-parts.sh STAGE_ORDER yet, so the current boot path is unchanged).
+# Load after dwc3-msm (first stage), qmi_helpers (display/dsp) and qcom_ipc_logging (camera),
+# e.g. right after wlanb. DT node /soc/usb_audio_qmi_dev is already in the tree.
+snd-usb-audio-qmi.ko
