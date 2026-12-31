@@ -4,8 +4,8 @@ Re-adds the Samsung yupik ril silent ssr ioctl (QRTR_RIL_RESET) that patch 0027
 applied to the 6.12 soc-repo copy, now against the ACK 6.18.70 source used after
 the net/qrtr UPSTREAM replacement.
 
---- a/net/qrtr/af_qrtr.c
-+++ b/net/qrtr/af_qrtr.c
+--- a/bsp612/soc-repo-staging/net/qrtr/af_qrtr.c
++++ b/bsp612/soc-repo-staging/net/qrtr/af_qrtr.c
 @@ -1139,4 +1139,40 @@ static int qrtr_getname(struct socket *sock, struct sockaddr *saddr,
  	return sizeof(qaddr);
  }
