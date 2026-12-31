@@ -81,21 +81,47 @@ def sync(fresh):
     if fresh and os.path.isdir(SRC):
         shutil.rmtree(SRC)
     for rel, extra in SOURCES:
+        src = os.path.join(R, rel)
+        if not os.path.isdir(src):
+            warnings.append(f'{rel}: source directory missing, not copied')
+            continue
         dst = os.path.join(SRC, rel)
         os.makedirs(dst, exist_ok=True)
         ex = [f'--exclude={e}' for e in EXCLUDES + extra]
-        run(['rsync', '-a', '--delete', *ex, os.path.join(R, rel) + '/', dst + '/'])
+        run(['rsync', '-a', '--delete', *ex, src + '/', dst + '/'])
     for rel, tgt in LINKS.items():
         p = os.path.join(SRC, rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)
         if os.path.islink(p) or os.path.exists(p):
             if os.path.islink(p) and os.readlink(p) == tgt:
                 continue
-            os.remove(p)
+            if os.path.isdir(p) and not os.path.islink(p):
+                shutil.rmtree(p)
+            else:
+                os.remove(p)
         os.symlink(tgt, p)
 
 
 # ---------------------------------------------------------------- 2. patches
+def prepare_wlan():
+    """Rebuild conn/wlan work/ in bsp618/src from donors/ + patches/ (includes new patches)."""
+    w = os.path.join(SRC, 'drivers612/conn/wlan')
+    if not os.path.isdir(w):
+        return
+    donors = os.path.join(R, 'drivers612/conn/wlan/donors')
+    if not os.path.isdir(donors):
+        if os.path.isdir(os.path.join(w, 'work', 'qcacld-3.0')):
+            warnings.append('conn/wlan donors not fetched; keeping the pre-generated work/ tree '
+                            '(new WLAN patches may be missing)')
+            return
+        sys.exit('port618: conn/wlan donors/ missing and no work/ tree; run tools/fetch-sources.sh first')
+    link = os.path.join(w, 'donors')
+    if not os.path.lexists(link):
+        os.symlink(donors, link)
+    run(['bash', '-c', './build.sh prepare'], cwd=w)
+    log_edit('wlan-prepare', w, 1)
+
+
 def apply_patches():
     pd = os.path.join(PORT, 'patches')
     for f in sorted(os.listdir(pd)) if os.path.isdir(pd) else []:
@@ -123,8 +149,14 @@ def fix_scripts():
                     continue
                 s = o = open(p, errors='surrogateescape').read()
                 s = s.replace(CLANG_612, CLANG_618)
+                # local prebuilts path ($HOME/git/android/prebuilts) -> the CI ANDROID_TREE
+                s = s.replace('$HOME/git/android/prebuilts',
+                              '${ANDROID_TREE:-$HOME/android}/prebuilts')
                 # absolute repo root (P=/home/.../a52sxq-mainline) -> the copy
                 s = re.sub(re.escape(R) + r'(?=$|[\s;"\'/)])', SRC, s, flags=re.M)
+                # scripts that locate the repo root with git: the copy has no .git, so git
+                # would resolve the outer checkout (or fail) instead of the copy
+                s = s.replace('git rev-parse --show-toplevel', f'echo {SRC}')
                 # camera reaches soc-repo as $(srctree)/../soc-repo (srctree = bsp612/kernel on
                 # 6.12); srctree is ack/ here
                 s = s.replace('$(srctree)/../soc-repo', os.path.join(SRC, 'bsp612/soc-repo'))
@@ -583,17 +615,44 @@ def gki_namespaces():
 
 
 GKI_NS = gki_namespaces()
-GKI_NS_RX = re.compile(r'\b(' + '|'.join(sorted(map(re.escape, GKI_NS), key=len, reverse=True)) + r')\b(?=\s*\()')
+GKI_NS_RX = re.compile(r'\b(' + '|'.join(sorted(map(re.escape, GKI_NS), key=len, reverse=True)) + r')\b(?=\s*[\(,;])')
+
+
+def local_headers(p, s, seen=None, depth=0):
+    """texts of quoted #include headers (relative to p, recursively, bounded)"""
+    out = []
+    if seen is None:
+        seen = set()
+    if depth > 3:
+        return out
+    d = os.path.dirname(p)
+    for m in re.finditer(r'^[ \t]*#[ \t]*include[ \t]*"([^"]+)"', s, flags=re.M):
+        h = os.path.normpath(os.path.join(d, m.group(1)))
+        if h in seen or not os.path.isfile(h):
+            continue
+        seen.add(h)
+        try:
+            hs = open(h, errors='surrogateescape').read()
+        except OSError:
+            continue
+        out.append(hs)
+        out += local_headers(h, hs, seen, depth + 1)
+    return out
 
 
 def r_ns_import(s, p):
     """6.18 GKI exports more symbols in namespaces than 6.12 did (DMA_BUF_HEAP, MINIDUMP,
     ANDROID_GKI_VFS_..., PWM...). modpost fails the whole M= build and the loader refuses the
-    module when one is used without MODULE_IMPORT_NS: import what each .c file calls."""
+    module when one is used without MODULE_IMPORT_NS: import what each .c file calls, including
+    calls in its quoted local headers."""
     if not p.endswith('.c'):
         return s, 0
-    code = re.sub(r'/\*.*?\*/|//[^\n]*', '', s, flags=re.S)
-    code = re.sub(r'^[ \t]*#[ \t]*define\b(?:[^\n]*\\\n)*[^\n]*', '', code, flags=re.M)
+    def clean(t):
+        t = re.sub(r'/\*.*?\*/|//[^\n]*', '', t, flags=re.S)
+        return re.sub(r'^[ \t]*#[ \t]*define\b(?:[^\n]*\\\n)*[^\n]*', '', t, flags=re.M)
+    code = clean(s)
+    for hs in local_headers(p, s):
+        code += clean(hs)
     need = sorted({GKI_NS[m.group(1)] for m in GKI_NS_RX.finditer(code)})
     need = [ns for ns in need if not re.search(r'MODULE_IMPORT_NS\(\s*"' + re.escape(ns) + r'"\s*\)', s)]
     if not need:
@@ -747,6 +806,7 @@ UPSTREAM = [
 def upstream():
     for rel, ack_rel, why in UPSTREAM:
         d = os.path.join(SRC, rel)
+        os.makedirs(d, exist_ok=True)
         for f in os.listdir(d):
             p = os.path.join(d, f)
             shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.remove(p)
@@ -768,6 +828,7 @@ def main():
     args = sys.argv[1:]
     os.makedirs(OUT, exist_ok=True)
     sync('--fresh' in args)
+    prepare_wlan()
     upstream()
     apply_patches()
     fix_scripts()

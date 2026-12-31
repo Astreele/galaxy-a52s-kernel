@@ -21,10 +21,10 @@ RUSTBIN=$HOME/.rustup/toolchains/1.91.1-x86_64-unknown-linux-gnu/bin
 export KBUILD_BUILD_USER=android-build KBUILD_BUILD_HOST=localhost
 export LIBCLANG_PATH=${ANDROID_TREE:-$HOME/android}/prebuilts/clang/host/linux-x86/clang-r584948c/lib
 # same make variables as bsp618/build-survey.sh, so modules_install sees the build's own config
-K="make -C $R/ack ARCH=arm64 LLVM=$CLANG/ RUSTC=$RUSTBIN/rustc HOSTRUSTC=$RUSTBIN/rustc BINDGEN=${ANDROID_TREE:-$HOME/android}/prebuilts/clang-tools/linux-x86/bin/bindgen"
 [ -f "$GKI/arch/arm64/boot/Image" ] && [ -f "$SOC/build/Module.symvers" ] || { echo "build first: bsp618/port/build618.sh" >&2; exit 1; }
 KREL=$(cat "$GKI/include/config/kernel.release")
 [ "$(cat "$LAH/include/config/kernel.release")" = "$KREL" ] || { echo "gki and lahaina kernel.release differ" >&2; exit 1; }
+K="make -C $R/ack ARCH=arm64 LLVM=$CLANG/ RUSTC=$RUSTBIN/rustc HOSTRUSTC=$RUSTBIN/rustc BINDGEN=${ANDROID_TREE:-$HOME/android}/prebuilts/clang-tools/linux-x86/bin/bindgen KERNELRELEASE=$KREL"
 # the Image must be the kernel these modules were built for
 grep -aqF "Linux version $KREL " "$GKI/arch/arm64/boot/Image" || { echo "Image is not $KREL" >&2; exit 1; }
 rm -rf "$D"; mkdir -p "$D"

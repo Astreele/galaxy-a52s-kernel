@@ -43,6 +43,19 @@ set_astra_localversion() {  # <config>
   fi
 }
 
+astra_config_check() {  # fail if merge_config/olddefconfig dropped a required Astra symbol
+  local cfg="$1"
+  for s in CONFIG_SYSVIPC CONFIG_IPC_NS CONFIG_NOMOUNT CONFIG_CGROUP_PIDS CONFIG_TMPFS_XATTR; do
+    grep -qx "$s=y" "$cfg" || { echo "[survey] ERROR: $s is not enabled in $cfg (Astra fragment merge failed?)" >&2; exit 1; }
+  done
+  if grep -qx 'CONFIG_KSU=y' "$ASTRA_FRAGMENT"; then
+    grep -qx 'CONFIG_KSU=y' "$cfg" || { echo "[survey] ERROR: CONFIG_KSU is not enabled in $cfg (BakaSU merge failed?)" >&2; exit 1; }
+    if grep -qx 'CONFIG_KSU_SUSFS=y' "$ASTRA_FRAGMENT"; then
+      grep -qx 'CONFIG_KSU_SUSFS=y' "$cfg" || { echo "[survey] ERROR: CONFIG_KSU_SUSFS is not enabled in $cfg (SUSFS config failed?)" >&2; exit 1; }
+    fi
+  fi
+}
+
 gki() {
   $K O="$O/gki" gki_defconfig >/dev/null
   if [ -n "$ASTRA_FRAGMENT" ]; then
@@ -50,6 +63,7 @@ gki() {
         scripts/kconfig/merge_config.sh -m -O "$O/gki" "$O/gki/.config" "$ASTRA_FRAGMENT" > "$L/merge_astra.log" 2>&1 )
     set_astra_localversion "$O/gki/.config"
     $K O="$O/gki" olddefconfig > "$L/olddefconfig.log" 2>&1
+    astra_config_check "$O/gki/.config"
   fi
   $K O="$O/gki" -j"$J" Image modules > "$L/gki.log" 2>&1; echo "gki rc=$?"
   [ -f "$O/gki/arch/arm64/boot/Image" ] && [ -f "$O/gki/Module.symvers" ]
@@ -64,6 +78,7 @@ config() {
       scripts/kconfig/merge_config.sh -m -O "$LAH" "$LAH/.config" "${FRAGS[@]}" > "$L/merge_config.log" 2>&1 )
   set_astra_localversion "$LAH/.config"
   $K O="$LAH" $EXT olddefconfig > "$L/olddefconfig.log" 2>&1
+  [ -n "$ASTRA_FRAGMENT" ] && astra_config_check "$LAH/.config"
   : > "$O/config-not-taken.txt"
   while IFS= read -r l; do
     case "$l" in
@@ -134,6 +149,22 @@ drivers() {  # every module set of tools/rebuild-612-modules.sh + camera + debug
   Sh drivers612/display ./build.sh
   Sh drivers612/touch ./build.sh modules -k
   Sh drivers612/power ./build.sh -k
+  # Newer A52s/Samsung modules and the complete samsung-oneui set. They import symbols
+  # from the power/USB stack, so pass both symvers files to modpost.
+  local XSYM=$SOCSYM
+  [ -f "$S/drivers612/power/Module.symvers" ] && XSYM="$XSYM $S/drivers612/power/Module.symvers"
+  Mk sensors-factory drivers612/sensors-factory KBUILD_EXTRA_SYMBOLS="$XSYM"
+  Mk bwcompat drivers612/realboot/modules/bwcompat KBUILD_EXTRA_SYMBOLS="$XSYM"
+  Mk volkey drivers612/realboot/modules/volkey KBUILD_EXTRA_SYMBOLS="$XSYM"
+  for u in a52sxq_core argos blk_sec_stats cpufreq_limit f2fs_cap freecess \
+           grip_sx9360 hid_samsung input_booster lpm mm_boost msm_subsys \
+           sdfat-alias sd_ioerror sdp sec_class ufs_sec usb_gadget vrr_state; do
+    Mk "oneui_$u" "drivers612/samsung-oneui/$u" KBUILD_EXTRA_SYMBOLS="$XSYM"
+  done
+  Mk oneui_grip_i2c drivers612/samsung-oneui/grip_sx9360/i2c-gpio KBUILD_EXTRA_SYMBOLS="$XSYM"
+  Mk oneui_usb_moisture drivers612/samsung-oneui/usb_moisture \
+    A52_POWER="$S/drivers612/power" KBUILD_EXTRA_SYMBOLS="$XSYM"
+  Mk oneui_wdt drivers612/samsung-oneui/wdt KBUILD_EXTRA_SYMBOLS="$XSYM"
   # audio links against mm-drivers (msm_ext_display): 6.12 used bsp612/techpacks/mm-drivers,
   # here the copy display's build.sh just built
   ln -sfn "$S/drivers612/display/techpack/mm-drivers/Module.symvers" "$BSP/techpacks/mm-drivers/Module.symvers"
