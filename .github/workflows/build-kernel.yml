@@ -97,7 +97,7 @@ jobs:
 
           all_variants = [
               {"variant": "6.12-bsp",      "clang_key": "r547379-rust182",         "kfamily": "6.12"},
-              {"variant": "6.18-ack",      "clang_key": "r596125-r584948b-rust191","kfamily": "6.18"},
+              {"variant": "6.18-ack",      "clang_key": "r596125-r584948c-rust191","kfamily": "6.18"},
               {"variant": "6.12.97-plain", "clang_key": "r547379-rust182",         "kfamily": "6.12.97"},
               {"variant": "6.12.97-susfs", "clang_key": "r547379-rust182",         "kfamily": "6.12.97"},
           ]

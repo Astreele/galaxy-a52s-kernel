@@ -52,8 +52,9 @@ fetch_git_shallow() {
 # Verified AOSP prebuilt archive URLs (HTTP 200 checked 2026-12-27):
 CLANG_R547379_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r547379.tar.gz"
 CLANG_R596125_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/mirror-goog-main-llvm-toolchain-source/clang-r596125.tar.gz"
-# bsp618/build-survey.sh requires libclang from r584948b for bindgen 0.72.0 + rust/
-CLANG_R584948B_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main-kernel-2026/clang-r584948b.tar.gz"
+# bsp618/build-survey.sh requires libclang from r584948c (22.0.1) for bindgen 0.72.0 + rust/
+# (main-kernel-2026's clang-r584948b directory is now an empty .keep stub)
+CLANG_R584948C_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main-kernel-2026/clang-r584948c.tar.gz"
 CLANG_TOOLS_URL="https://android.googlesource.com/platform/prebuilts/clang-tools/+archive/refs/heads/main/linux-x86.tar.gz"
 
 # Always need bindgen from AOSP clang-tools
@@ -66,7 +67,7 @@ case "$VARIANT" in
     ;;
   6.18-ack)
     fetch_archive "$CLANG_R596125_URL" "$PB/clang/host/linux-x86/clang-r596125" "bin/clang"
-    fetch_archive "$CLANG_R584948B_URL" "$PB/clang/host/linux-x86/clang-r584948b" "lib/libclang.so"
+    fetch_archive "$CLANG_R584948C_URL" "$PB/clang/host/linux-x86/clang-r584948c" "lib/libclang.so"
     ensure_rust "1.91.1"
     ;;
   *)

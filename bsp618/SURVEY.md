@@ -166,7 +166,7 @@ phone needs. Dropping the fork is often cheaper than porting it.
   1. Copied scripts: absolute repo path, and clang-r547379 replaced by clang-r596125.
   2. bindgen 0.72.0 with libclang r596125 (clang 22.0.2) turns every struct with an embedded
      opaque type into an opaque one (`blk_mq_tag_set { _address: u8 }`), and `rust/` fails.
-     libclang from **r584948b** (22.0.1) works, so the survey uses it. The real 6.18 build
+     libclang from **r584948c** (22.0.1) works, so the survey uses it. The real 6.18 build
      needs the same workaround or a newer bindgen.
   3. The Kconfig loop edit above.
   4. camera's Kbuild reaches soc-repo as `$(srctree)/../soc-repo`, so it is pointed at the

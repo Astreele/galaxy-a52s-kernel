@@ -24,8 +24,8 @@ RS=${SURVEY_RESULTS:-$O}
 CLANG=${ANDROID_TREE:-$HOME/android}/prebuilts/clang/host/linux-x86/clang-r596125/bin
 RUSTBIN=${RUSTBIN:-$HOME/.rustup/toolchains/1.91.1-x86_64-unknown-linux-gnu/bin}
 # bindgen 0.72.0 + libclang r596125 (clang 22.0.2) emits every struct with an embedded opaque type as
-# opaque (`_address: u8`) and rust/ fails to build; libclang from r584948b (22.0.1) works.
-export LIBCLANG_PATH=${LIBCLANG_PATH:-${ANDROID_TREE:-$HOME/android}/prebuilts/clang/host/linux-x86/clang-r584948b/lib}
+# opaque (`_address: u8`) and rust/ fails to build; libclang from r584948c (22.0.1) works.
+export LIBCLANG_PATH=${LIBCLANG_PATH:-${ANDROID_TREE:-$HOME/android}/prebuilts/clang/host/linux-x86/clang-r584948c/lib}
 export KBUILD_BUILD_USER=android-build KBUILD_BUILD_HOST=localhost
 RUSTARGS="RUSTC=$RUSTBIN/rustc HOSTRUSTC=$RUSTBIN/rustc BINDGEN=${ANDROID_TREE:-$HOME/android}/prebuilts/clang-tools/linux-x86/bin/bindgen"
 # Optional Astra overlay (ci/build-variant.sh): config fragment + KERNELRELEASE for both builds.
