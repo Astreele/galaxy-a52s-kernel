@@ -777,6 +777,28 @@ DROPPED = [
      'Fork of the ARM CoreSight ETMv4 source; not part of the 6.12 module set and not needed '
      'on 6.18: GKI 6.18 already builds coresight-etm4x.ko (CONFIG_CORESIGHT_SOURCE_ETM4X=m), '
      'and the vendor copy fails on the 6.15 sysreg renames (TRFCR_ELx_* names)'),
+    # GKI 6.18 duplicate modules (core/funnel/replicator are built by GKI; none is loaded by
+    # the first-stage list or the boot stages, and 6.12 had no vendor coresight modules)
+    ('bsp612/soc-repo/drivers/hwtracing/coresight/Makefile',
+     r'obj-\$\(CONFIG_CORESIGHT\)\s*\+=\s*coresight\.o',
+     'bsp612/soc-repo-staging/drivers/hwtracing/coresight/coresight',
+     'Vendor fork of the CoreSight core; duplicate of GKI 6.18 coresight.ko. Not in the 6.12 '
+     'module set, not loaded by any boot stage. Keep GKI 6.18 coresight stack'),
+    ('bsp612/soc-repo/drivers/hwtracing/coresight/Makefile',
+     r'obj-\$\(CONFIG_CORESIGHT_LINKS_AND_SINKS\)\s*\+=\s*coresight-funnel\.o',
+     'bsp612/soc-repo-staging/drivers/hwtracing/coresight/coresight-funnel',
+     'Vendor fork of the CoreSight funnel; duplicate of GKI 6.18 coresight-funnel.ko. Not in '
+     'the 6.12 module set, not loaded by any boot stage. Keep GKI 6.18 coresight stack'),
+    ('bsp612/soc-repo/drivers/hwtracing/coresight/Makefile',
+     r'obj-\$\(CONFIG_CORESIGHT_LINKS_AND_SINKS\)\s*\+=\s*coresight-replicator\.o',
+     'bsp612/soc-repo-staging/drivers/hwtracing/coresight/coresight-replicator',
+     'Vendor fork of the CoreSight replicator; duplicate of GKI 6.18 coresight-replicator.ko. '
+     'Not in the 6.12 module set, not loaded by any boot stage. Keep GKI 6.18 coresight stack'),
+    ('bsp612/soc-repo/drivers/char/Makefile',
+     r'obj-\$\(CONFIG_VIRTIO_CONSOLE\)\s*\+=\s*virtio_console\.o',
+     'bsp612/soc-repo-staging/drivers/char/virtio_console',
+     'Vendor fork of virtio_console; duplicate of GKI 6.18 virtio_console.ko. Android runs on '
+     'the host here (no virtio guest), it is not loaded by any boot stage; use GKI 6.18 copy'),
 ]
 
 

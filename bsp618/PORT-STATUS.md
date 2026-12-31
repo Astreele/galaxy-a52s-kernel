@@ -659,9 +659,50 @@ the forks stay. Items 2-4 and 8 are done at compile level.
     `virtio_block`, `zram`, `zsmalloc`, `aquantia`, `pci-msm-drv`, `msm_show_resume_irq`,
     `snd-soc-hdmi-codec` dropped; `mem-offline`, `slim-qcom-ngd-ctrl` build. (`qcom-cpufreq-hw` moved out of this list: the 6.12
     boot loads the fork and WALT needs its policies; it builds now, patch 0019.)
-    Also still open from the survey: GKI 6.18 ships `coresight.ko` + funnel/replicator/etm4x/
-    trbe with the same names as soc-repo's (pick one stack), and soc-repo `mac80211.ko` lacks the
-    6.18 NAN object (take the 6.18 Makefile or GKI's mac80211).
+    Resolved for coresight: keep GKI 6.18's stack; soc-repo `coresight.ko`, `coresight-funnel.ko`,
+    `coresight-replicator.ko` and `coresight-etm4x.ko` are dropped in `port618.py` `DROPPED`.
+    Still open from the survey: soc-repo `mac80211.ko` lacks the 6.18 NAN object (GKI 6.18 has
+    CFG80211/MAC80211 off, so this is not a duplicate; take the 6.18 Makefile or GKI's mac80211).
+
+## GKI 6.18 duplicate module check (2026-12-31)
+
+Compared every built vendor module (soc-repo + drivers612/oot) with the 110 GKI 6.18 modules
+from the build bundle. GKI config: `CONFIG_CORESIGHT_SOURCE_ETM4X=m`, `CONFIG_VIRTIO_CONSOLE=m`,
+`CONFIG_ZRAM=m`, `CONFIG_ZSMALLOC=m`, `CONFIG_HWMON=y`; `CONFIG_CFG80211` is off and
+SCHED_WALT / MSM_SYSSTATS / QCOM_IPC_LOGGING are vendor-only (not in GKI).
+
+| GKI 6.18 module | vendor copy | decision |
+|---|---|---|
+| `coresight.ko`, `coresight-funnel.ko`, `coresight-replicator.ko` | soc-repo fork | **drop vendor** now (not part of 6.12 set, loaded by no boot stage); keep GKI stack |
+| `coresight-etm4x.ko` | soc-repo fork | **drop vendor** (already dropped; also failed on `TRFCR_ELx_*`); keep GKI |
+| `coresight-trbe.ko` | no vendor copy | keep GKI |
+| `virtio_console.ko` | soc-repo fork | **drop vendor** now (no virtio guest; loaded by no boot stage); keep GKI |
+| `zram.ko`, `zsmalloc.ko` | soc-repo fork | **drop vendor** (already dropped); GKI copies are loaded |
+| `virtio_blk.ko` | vendor `virtio_block.ko` | **drop vendor** (already dropped, different name); keep GKI |
+| `hwmon.ko` | soc-repo fork | **drop vendor** (already dropped); GKI has HWMON=y built in |
+| `rfkill.ko` | no vendor copy | keep GKI (stage `wlanb` loads the GKI copy) |
+
+Vendor-only modules installed under the `kernel/` path, not GKI duplicates, kept on purpose:
+`sched-walt.ko` (vendor fork chosen because WALT is needed by ufs-qcom, msm_performance, bwmon,
+qcom_lpm), `msm_sysstats.ko`, `qcom_ipc_logging.ko`. `mac80211.ko` and `cfg80211.ko` are also
+vendor-only (GKI has CFG80211 off), so they stay.
+
+### Boot-stage coverage check
+
+All 200 entries in the 20 `bsp618/android/stage-618/*/load.list` files exist in the 6.18 build
+(GKI or vendor). All 94 first-stage entries exist too (91 seeds; same 8 not-built names as the
+build log); after `mkramdisk-618.sh` DROP/ADD the runtime first stage is the same 90 names as
+6.12. Every `depends=` name not in a stage list is in GKI, an earlier stage, or the first-stage
+set (`qcom-scm`, `pinctrl-msm`, `qcom_aoss`, `mdt_loader`, `llcc-qcom`, `cmd-db`, `qcom_rpmh`,
+`qcom-dcvs`, `qcom-pmu-lib`, `qcom_scmi_client`, `sched-walt`, `socinfo`, `spmi-pmic-arb`,
+`qti-regmap-debugfs`, `qseecom_proxy`, `dwc3-msm`, `qrtr`). One stale label only: `camera.ko`
+records `sm5714_fled_stub` in `depends=`, but the camera stage loads `leds-sm5714-fled.ko`, which
+exports the same symbols (the 6.12 stub was replaced on 2026-11-14).
+
+No module needed by the current staged boot path is missing. Three optional paths are built but
+not in any stage yet: the modem stage (needed for cellular data once a modem test runs),
+Bluetooth audio (`slimbus`, `slim-qcom-ngd-ctrl`, `bt_fm_slim`) and USB-C audio offload
+(`snd-usb-audio-qmi`).
 
 ## Android on 6.18: the kexec test pack (`bsp618/android/`, 2026-11-14)
 
