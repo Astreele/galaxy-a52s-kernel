@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the 6.18 port tree bsp618/src (made by port618.py) against the survey's ACK 6.18.33
+# Build the 6.18 port tree bsp618/src (made by port618.py) against the survey's ACK 6.18.70
 # kernel (bsp618/out-survey/gki + lahaina module config, reused unchanged; out-ack/ and the
 # bsp612 outputs are not touched). Same make invocations as the survey (build-survey.sh soc /
 # drivers, with -i -k so modpost runs over whatever compiled), only the source mirror differs.

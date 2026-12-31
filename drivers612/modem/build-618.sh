@@ -36,7 +36,7 @@ DSP=$A/stage-618/dsp; BRINGUP=$A/out/bringup/ramdisk-618.cpio.gz
 OUT=$HERE/out-618; P612=$HERE/out/kpack
 fail() { echo "FAILED: $*" >&2; exit 1; }
 [ "${1:-}" = clean ] && { rm -rf "$OUT"; exit 0; }
-[ "$KREL" = 6.18.33-4k-g00c8666046c2-dirty ] || fail "dist release is $KREL"
+[ "$KREL" = 6.18.70-4k-g9a2b741e3933-dirty ] || fail "dist release is $KREL"
 [ "$(cat "$LAH/include/config/kernel.release")" = "$KREL" ] || fail "out-survey/lahaina is not $KREL"
 for f in "$DIST/Image" "$MODS/modules.dep" "$DIST/System.map" "$SOCSYM" "$BRINGUP" "$DSP/load.list" \
 	"$A/out/android-r02-618.dtb" "$A/android-cmdline-618.txt" "$B/out-survey/gki/Module.symvers"; do

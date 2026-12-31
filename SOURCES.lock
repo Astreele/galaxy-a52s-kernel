@@ -2,8 +2,8 @@
 # They are NOT shipped here; tools/fetch-sources.sh clones them at these commits.
 # path<TAB>url<TAB>commit<TAB>note
 bsp612/kernel	https://android.googlesource.com/kernel/common	8a69376da734aa00bb02cd1155489c74454e4487	build: ACK android16-6.12, base kernel of the 6.12 BSP (bsp612/assemble.sh)
-bsp618/src/ack	https://android.googlesource.com/kernel/common	00c8666046c244b6b8efdf905f8d438ee248f875	build: ACK android17-6.18, base kernel of the 6.18 port
-ack	https://android.googlesource.com/kernel/common	00c8666046c244b6b8efdf905f8d438ee248f875	reference: ACK android17-6.18 (early experiments)
+bsp618/src/ack	https://android.googlesource.com/kernel/common	9a2b741e393318774a1b39b2dbc293e0415e9219	build: ACK android17-6.18-lts, base kernel of the 6.18 port (6.18.70)
+ack	https://android.googlesource.com/kernel/common	9a2b741e393318774a1b39b2dbc293e0415e9219	reference: ACK android17-6.18-lts (early experiments) (6.18.70)
 linux	https://github.com/sc7280-mainline/linux.git	5b6560b07301afb9b6e9fb80eb9af57fe060a3a6	reference: sc7280-mainline (first mainline experiments)
 linux-7.3	https://github.com/sc7280-mainline/linux.git	1cd0a2a93ac57c8749cae6fcf894f76a2dd09dfa	build: sc7280-mainline sc7280-7.3.y base (then git am patches/mainline-7.3/*.patch)
 pmos-kodiak	https://github.com/woa-a52s/pmos-kodiak.git	302d051012de58e0c2b46a084889f7d9a536a925	build: woa-a52s postmarketOS packaging (busybox/musl/unudhcpd for the test ramdisks)

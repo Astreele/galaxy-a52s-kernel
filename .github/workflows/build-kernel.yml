@@ -17,7 +17,7 @@ on:
         default: false
         type: boolean
       build_618_ack:
-        description: 'Build 6.18.33 ACK (android17-6.18 forward-port; astra source = +BakaSU/SUSFS/NoMount/Mountify/Droidspaces)'
+        description: 'Build 6.18.70 ACK (android17-6.18-lts forward-port; astra source = +BakaSU/SUSFS/NoMount/Mountify/Droidspaces)'
         required: false
         default: false
         type: boolean
@@ -234,7 +234,7 @@ jobs:
           PACKAGING_MODE: ${{ inputs.packaging_mode || 'auto' }}
           FORCE_REBUILD_PARTS: ${{ inputs.force_rebuild_parts }}
           ASTRA_KREL: '6.12.97-Astra-4k-g11eb79be566c'
-          ASTRA_KREL618: '6.18.33-Astra-4k-g00c8666046c2'
+          ASTRA_KREL618: '6.18.70-Astra-4k-g9a2b741e3933'
           CI_DIR: ${{ github.workspace }}/ci-scripts/ci
           CI_GENERATED_DIR: ${{ github.workspace }}/ci-scripts/ci/generated
         run: |

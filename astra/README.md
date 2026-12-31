@@ -13,11 +13,11 @@ Built on top of `ci-build` while keeping **`main`** 100% untouched for easy GitH
 | **NoMount** | **`v2.4.0`** (`maxsteeel/nomount` @ `950d2ca6193d26fcd460e39397c31758e04d06ae`) | Built-in (`CONFIG_NOMOUNT=y`) linked at `fs/nomount` |
 | **Mountify** | `CONFIG_TMPFS_XATTR=y` | Also enables `CONFIG_TMPFS_POSIX_ACL=y` |
 | **Droidspaces** | `001.GKI-6.12-or-above-fix_sysvipc_kabi.patch` + full config fragment | See audit below |
-| **Kernel naming** | **`6.12.97-Astra-4k-g11eb79be566c`** / **`6.18.33-Astra-4k-g00c8666046c2`** (configurable via `ASTRA_KREL` / `ASTRA_KREL618`) | Inserts `Astra` after the kernel version |
+| **Kernel naming** | **`6.12.97-Astra-4k-g11eb79be566c`** / **`6.18.70-Astra-4k-g9a2b741e3933`** (configurable via `ASTRA_KREL` / `ASTRA_KREL618`) | Inserts `Astra` after the kernel version |
 
 ## 6.18 Support (`6.18-dev`)
 
-On the `astra` branch with `build_618_ack` selected, `ci/build-variant.sh` now applies `astra/apply-astra.sh` to the ACK `android17-6.18` tree before building the GKI kernel and vendor modules. It uses the same BakaSU/SUSFS/NoMount/Mountify/Droidspaces config fragment as 6.12 and sets the 6.18 kernel release to `6.18.33-Astra-4k-g00c8666046c2`. Building `6.18-ack` with `source_ref=main` stays clean upstream.
+On the `astra` branch with `build_618_ack` selected, `ci/build-variant.sh` now applies `astra/apply-astra.sh` to the ACK `android17-6.18` tree before building the GKI kernel and vendor modules. It uses the same BakaSU/SUSFS/NoMount/Mountify/Droidspaces config fragment as 6.12 and sets the 6.18 kernel release to `6.18.70-Astra-4k-g9a2b741e3933`. Building `6.18-ack` with `source_ref=main` stays clean upstream.
 
 ## Droidspaces Config Audit (vs. `patches/oneui-612/release97/base/susfs.config`)
 

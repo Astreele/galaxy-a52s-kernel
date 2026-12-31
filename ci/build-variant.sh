@@ -280,7 +280,7 @@ case "$VARIANT" in
       tools/fetch-sources.sh ack 2>&1 | tee -a "$OUT_DIR/logs/fetch-sources.log"
     fi
 
-    # patches/ack-6.18: tracked bring-up changes on clean ACK 6.18.33 (COMMAND_LINE_SIZE 4096,
+    # patches/ack-6.18: tracked bring-up changes on clean ACK 6.18.70 (COMMAND_LINE_SIZE 4096,
     # a52ram early console, kexec FDT). Without this, boot_command_line is 2048 bytes and the
     # kernel cuts off the second half of the Samsung ABL boot arguments (em.model, bootloader...).
     ACK_DIR="$WORK_DIR/ack"
@@ -305,7 +305,7 @@ case "$VARIANT" in
 
     if [ "$SOURCE_REF" = "astra" ] || [ "$SOURCE_REF" = "6.18-dev" ]; then
       ASTRA_DIR="$(dirname "$CI_DIR")/astra"
-      ASTRA_KREL618="${ASTRA_KREL618:-6.18.33-Astra-4k-g00c8666046c2}"
+      ASTRA_KREL618="${ASTRA_KREL618:-6.18.70-Astra-4k-g9a2b741e3933}"
       note "astra=applied to 6.18 (BakaSU v1.0.0 + SUSFS v2.4.0 + NoMount v2.4.0 + Mountify + Droidspaces, target KERNELRELEASE=${ASTRA_KREL618})"
       chmod +x "$ASTRA_DIR/apply-astra.sh"
       ASTRA_CACHE_DIR="$ROOT_WS/astra-deps" "$ASTRA_DIR/apply-astra.sh" "$WORK_DIR/ack" --with-bakasu-susfs \

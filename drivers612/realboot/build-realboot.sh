@@ -188,7 +188,7 @@ if [ "$KSER" = 612 ]; then
 	MODEM_DRB_DEF=$TOP/drivers612/modem/out/stage-radio/dev_ril_bridge.ko
 	MODEM_TESTED_DTB2_DEF=
 else
-	KV=6.18; KT=k618; KDESC="ACK android17-6.18 (6.18.33 + forward-ported r70 BSP, bsp618)"
+	KV=6.18; KT=k618; KDESC="ACK android17-6.18-lts (6.18.70 + forward-ported r70 BSP, bsp618)"
 	REF=${REF:-a10}; REFRD=$TOP/bsp618/android/out/$REF-rd.cpio.gz
 	BSP=$TOP/bsp618; DIST=$BSP/android/out/dist; KCONFIG=$DIST/gki.config
 	SYMVERS=$BSP/out-survey/gki/Module.symvers
