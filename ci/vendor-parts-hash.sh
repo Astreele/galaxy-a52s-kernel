@@ -27,7 +27,7 @@ ROM_DTBO="${5:-}"
 
   # Astra overlays (only included when building the astra branch)
   ASTRA_DIR="$(dirname "$CI_DIR")/astra"
-  if [ "${SOURCE_REF:-main}" = "astra" ] && [ -d "$ASTRA_DIR" ]; then
+  if { [ "${SOURCE_REF:-main}" = "astra" ] || [ "${SOURCE_REF:-main}" = "6.18-dev" ]; } && [ -d "$ASTRA_DIR" ]; then
     find "$ASTRA_DIR" -type f ! -name '*.md' | LC_ALL=C sort | xargs -r sha256sum
   fi
 

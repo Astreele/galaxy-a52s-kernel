@@ -302,7 +302,7 @@ case "$VARIANT" in
       exit 1
     fi
 
-    if [ "$SOURCE_REF" = "astra" ]; then
+    if [ "$SOURCE_REF" = "astra" ] || [ "$SOURCE_REF" = "6.18-dev" ]; then
       ASTRA_DIR="$(dirname "$CI_DIR")/astra"
       ASTRA_KREL618="${ASTRA_KREL618:-6.18.33-Astra-4k-g00c8666046c2}"
       note "astra=applied to 6.18 (BakaSU v1.0.0 + SUSFS v2.4.0 + NoMount v2.4.0 + Mountify + Droidspaces, target KERNELRELEASE=${ASTRA_KREL618})"
@@ -351,7 +351,7 @@ case "$VARIANT" in
     [ -f "$SYS_MAP" ] && cp "$SYS_MAP" "$OUT_DIR/"
     [ -f "$WORK_DIR/bsp618/out-port/report.txt" ] && cp "$WORK_DIR/bsp618/out-port/report.txt" "$OUT_DIR/logs/bsp618-report.txt"
     [ -d "$DIST_DIR/lib/modules" ] && KREL="$(ls "$DIST_DIR/lib/modules" | head -n 1)"
-    if [ "$SOURCE_REF" = "astra" ] && [ -f "$ASTRA_FRAGMENT" ]; then
+    if { [ "$SOURCE_REF" = "astra" ] || [ "$SOURCE_REF" = "6.18-dev" ]; } && [ -f "$ASTRA_FRAGMENT" ]; then
       : > "$OUT_DIR/logs/astra-config-check.txt"
       while IFS= read -r l; do
         case "$l" in

@@ -32,12 +32,13 @@ on:
         default: true
         type: boolean
       source_ref:
-        description: 'Target branch to build from (astra = Astra features, main = clean upstream)'
+        description: 'Target branch to build from (astra/6.18-dev = Astra features, main = clean upstream)'
         required: true
         default: 'astra'
         type: choice
         options:
           - astra
+          - 6.18-dev
           - main
       rom_images_repo:
         description: 'Git repo URL with ROM boot.img, vendor_boot.img, dtbo.img (leave empty to skip)'
@@ -68,7 +69,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-kernel-${{ inputs.source_ref || 'astra' }}
+  group: build-kernel-${{ inputs.source_ref || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -102,7 +103,7 @@ jobs:
               {"variant": "6.12.97-susfs", "clang_key": "r547379-rust182",         "kfamily": "6.12.97"},
           ]
 
-          # Pushes to 6.18-dev build only the 6.18 Astra kernel (source_ref defaults to astra).
+          # Pushes to 6.18-dev build only the 6.18 Astra kernel (source_ref defaults to the pushed branch).
           if os.environ.get("EVENT_NAME") == "push":
               selected = [v for v in all_variants if v["variant"] == "6.18-ack"]
           elif flag("BUILD_ALL"):
@@ -159,11 +160,11 @@ jobs:
           ref: ${{ github.ref }}
           fetch-depth: 1
 
-      - name: Checkout kernel sources (${{ inputs.source_ref || 'astra' }})
+      - name: Checkout kernel sources (${{ inputs.source_ref || github.ref_name }})
         uses: actions/checkout@v4
         with:
           path: work
-          ref: ${{ inputs.source_ref || 'astra' }}
+          ref: ${{ inputs.source_ref || github.ref_name }}
           fetch-depth: 1
 
       - name: Install host build dependencies
@@ -228,7 +229,7 @@ jobs:
       - name: Build ${{ matrix.variant }} (kernel, modules, vendor parts, TWRP zip)
         id: build
         env:
-          SOURCE_REF: ${{ inputs.source_ref || 'astra' }}
+          SOURCE_REF: ${{ inputs.source_ref || github.ref_name }}
           ROM_IMAGES_BRANCH: ${{ inputs.rom_images_branch || 'infinity-x' }}
           PACKAGING_MODE: ${{ inputs.packaging_mode }}
           FORCE_REBUILD_PARTS: ${{ inputs.force_rebuild_parts }}
@@ -253,7 +254,7 @@ jobs:
         run: |
           {
             echo "### Build: \`${{ matrix.variant }}\`"
-            echo "- Source ref: \`${{ inputs.source_ref || 'astra' }}\`"
+            echo "- Source ref: \`${{ inputs.source_ref || github.ref_name }}\`"
             echo "- ROM images: \`${{ inputs.rom_images_repo || '(none)' }}\` @ \`${{ inputs.rom_images_branch || 'infinity-x' }}\`"
             echo "- Packaging mode: \`${{ inputs.packaging_mode }}\`"
             echo "- Vendor parts rebuilt: \`${{ steps.build.outputs.parts_updated || 'false' }}\`"
