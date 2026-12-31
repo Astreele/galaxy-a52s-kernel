@@ -14,10 +14,11 @@ snd_pcm_playback_data() true for the empty buffer. Same link test as 6.12
 
 --- a/drivers612/audio/audio-kernel/asoc/lahaina.c
 +++ b/drivers612/audio/audio-kernel/asoc/lahaina.c
-@@ -46,7 +46,7 @@
+@@ -46,8 +46,8 @@
  #include "lahaina-port-config.h"
  #include "msm_dailink.h"
  #include "msm_common.h"
+ #include "sec_wcd_sysfs_cb.h"
 -#include <trace/hooks/sound.h>
 +/* bsp618/port: <trace/hooks/sound.h> is gone from ACK 6.18 (see msm_hostless_fe_ops) */
  

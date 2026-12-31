@@ -1,0 +1,14 @@
+a52sxq_usb_glue: device_find_child() match callback takes const void * (6.18 device_match_t)
+
+Same change as upstream 6.18 device_match_t; match_gadget_bus() only reads dev->bus.
+
+--- a/drivers612/power/src/glue/a52sxq_usb_glue.c
++++ b/drivers612/power/src/glue/a52sxq_usb_glue.c
+@@ -120,7 +120,7 @@
+  * disappear on a role change, so take fresh device references for each read.
+  */
+-static int match_gadget_bus(struct device *dev, void *unused)
++static int match_gadget_bus(struct device *dev, const void *unused)
+ {
+ 	return dev->bus && !strcmp(dev->bus->name, "gadget");
+ }

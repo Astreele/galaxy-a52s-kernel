@@ -1,0 +1,31 @@
+a52sxq_sec_class: stub sdcard/cd_cnt to 0 (mmc_gpio_get_cd_count is not in 6.18)
+
+mmc_gpio_get_cd_count() comes from the 6.12 shared kernel patch
+4-sd-count.patch (slot-gpio.c). ACK 6.18 has no such export, so the module
+keeps an unresolved import. The node is a diagnostic counter used by
+dumpstate; the README already lists it as STUB 0.
+
+--- a/drivers612/samsung-oneui/sec_class/a52sxq_sec_class.c
++++ b/drivers612/samsung-oneui/sec_class/a52sxq_sec_class.c
+@@ -60,9 +60,6 @@
+ 
+ #include "../../../samsung612/modules/sec_core/include/linux/sec_class.h"
+ 
+-/* D13 Image patch (slot-gpio.c, EXPORT_SYMBOL_GPL); declared here until bsp612's slot-gpio.h carries it */
+-unsigned int mmc_gpio_get_cd_count(struct mmc_host *host);
+-
+ enum {
+ 	SD_HALL_IC, SD_MSM_DWC3, SD_PCIE_WIFI, SD_SDCARD, SD_SDDATA, SD_SDINFO, SD_ABC,
+ 	SD_ABC_HUB, SD_MISC, SD_NAD, SD_SYSUP, SD_TYPEC_MANAGER, SD_MAX
+@@ -464,9 +461,9 @@ static DEVICE_ATTR_RO(status);
+ static ssize_t cd_cnt_show(struct device *dev, struct device_attribute *attr, char *buf)
+ {
+ 	struct mmc_card *card;
+ 	struct mmc_host *host = sd_get(&card);
+-	unsigned int count = host ? mmc_gpio_get_cd_count(host) : 0;
++	unsigned int count = 0;	/* 6.18: mmc_gpio_get_cd_count is not exported (STUB 0) */
+ 
+ 	sd_put(host, card);
+ 	return sysfs_emit(buf, "%u\n", count);
+ }
+ static DEVICE_ATTR_RO(cd_cnt);

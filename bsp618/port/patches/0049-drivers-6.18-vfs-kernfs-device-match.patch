@@ -1,0 +1,126 @@
+drivers612: 6.18 kernfs/VFS/device_match/const ctl_table API fixes
+
+- kernfs_node.parent is __parent in 6.18 (blk_sec_stats, grip_sx9360 glue header).
+- device_find_child() match callbacks take const void * (sd_ioerror, sec_class).
+- vfs_parse_fs_string() has no length argument in 6.18 (sdfat-alias).
+- lookup_one_len() is gone; use lookup_one(idmap, qstr, parent) (sensors-factory).
+- PROC_I(ino)->sysctl_entry is const struct ctl_table * (bwcompat walt aliases).
+
+--- a/drivers612/realboot/modules/bwcompat/a52sxq_bwcompat.c
++++ b/drivers612/realboot/modules/bwcompat/a52sxq_bwcompat.c
+@@ -583,7 +583,7 @@
+ };
+ #define WF_N ARRAY_SIZE(wf_names)
+ static struct path wf_path[WF_N];
+-static struct ctl_table *wf_real[WF_N];
++static const struct ctl_table *wf_real[WF_N];
+ static struct ctl_table wf_table[WF_N][1];
+ static struct ctl_table_header *wf_hdr[WF_N];
+ static unsigned int wf_slot[WF_N];
+--- a/drivers612/samsung-oneui/blk_sec_stats/blk_sec_stats.c
++++ b/drivers612/samsung-oneui/blk_sec_stats/blk_sec_stats.c
+@@ -38,6 +38,7 @@
+ #include <linux/blkdev.h>
+ #include <linux/device.h>
+ #include <linux/hashtable.h>
++#include <linux/rcupdate.h>
+ #include <linux/jiffies.h>
+ #include <linux/kernfs.h>
+ #include <linux/kobject.h>
+@@ -111,7 +112,7 @@
+ 
+ static struct kernfs_node *kn_parent(struct kernfs_node *kn)
+ {
+-	return kn->parent;
++	return rcu_dereference_raw(kn->__parent);
+ }
+ 
+ /* /sys/class/block/<name> -> struct device of a whole disk, with a reference, or NULL */
+--- a/drivers612/samsung-oneui/grip_sx9360/sensors_glue612.h
++++ b/drivers612/samsung-oneui/grip_sx9360/sensors_glue612.h
+@@ -19,6 +19,7 @@
+ 
+ #include <linux/device.h>
+ #include <linux/kernfs.h>
++#include <linux/rcupdate.h>
+ #include <linux/kobject.h>
+ #include <linux/sysfs.h>
+ 
+@@ -30,9 +31,11 @@
+ 	struct kernfs_node *root, *kc, *kcls, *kl, *target;
+ 	struct device *dev = NULL;
+ 
+-	if (!kernel_kobj || !kernel_kobj->sd || !kernel_kobj->sd->parent)
++	if (!kernel_kobj || !kernel_kobj->sd)
++		return NULL;
++	root = rcu_dereference_raw(kernel_kobj->sd->__parent);	/* /sys */
++	if (!root)
+ 		return NULL;
+-	root = kernel_kobj->sd->parent;		/* /sys */
+ 	kc = kernfs_find_and_get(root, "class");
+ 	if (!kc)
+ 		return NULL;
+--- a/drivers612/samsung-oneui/sdfat-alias/sdfat.c
++++ b/drivers612/samsung-oneui/sdfat-alias/sdfat.c
+@@ -131,7 +131,7 @@
+ 
+ static int sdfat_set(struct fs_context *n, const char *key, const char *val)
+ {
+-	return vfs_parse_fs_string(n, key, val, val ? strlen(val) : 0);
++	return vfs_parse_fs_string(n, key, val);
+ }
+ 
+ static int sdfat_forward(struct fs_context *fc, bool exfat, bool silent)
+--- a/drivers612/samsung-oneui/sd_ioerror/a52sxq_sd_ioerror.c
++++ b/drivers612/samsung-oneui/sd_ioerror/a52sxq_sd_ioerror.c
+@@ -103,12 +103,12 @@
+ /* Process context only. As in sec_class, take references along the SD
+  * platform device -> mmc_host -> mmc card path. Never follow a saved host.
+  */
+-static int sd_match_host(struct device *dev, void *data)
++static int sd_match_host(struct device *dev, const void *data)
+ {
+ 	return dev->class && !strcmp(dev->class->name, "mmc_host");
+ }
+ 
+-static int sd_match_card(struct device *dev, void *data)
++static int sd_match_card(struct device *dev, const void *data)
+ {
+ 	return dev->bus && !strcmp(dev->bus->name, "mmc") &&
+ 	       container_of(dev, struct mmc_card, dev)->type == MMC_TYPE_SD;
+--- a/drivers612/samsung-oneui/sec_class/a52sxq_sec_class.c
++++ b/drivers612/samsung-oneui/sec_class/a52sxq_sec_class.c
+@@ -387,12 +387,12 @@
+ /* ========================================================= sdcard / sdinfo / sddata */
+ #define SD_HOST_DEV	"8804000.sdhci"	/* 5.4: host->hw_name == "8804000.sdhci" */
+ 
+-static int sd_match_host(struct device *dev, void *data)
++static int sd_match_host(struct device *dev, const void *data)
+ {
+ 	return dev->class && !strcmp(dev->class->name, "mmc_host");
+ }
+ 
+-static int sd_match_card(struct device *dev, void *data)
++static int sd_match_card(struct device *dev, const void *data)
+ {
+ 	return dev->bus && !strcmp(dev->bus->name, "mmc");
+ }
+--- a/drivers612/sensors-factory/lsm6dso_accel.c
++++ b/drivers612/sensors-factory/lsm6dso_accel.c
+@@ -87,6 +87,7 @@
+ static int discard_new_accel_cal(struct file *file)
+ {
+ 	const char *name = strrchr(ACCEL_FACTORY_CAL_PATH, '/') + 1;
++	struct qstr q = QSTR_LEN(name, strlen(name));
+ 	struct path parent;
+ 	struct dentry *entry;
+ 	struct inode *dir;
+@@ -103,7 +104,7 @@
+ 		goto put;
+ 	dir = d_inode(parent.dentry);
+ 	inode_lock_nested(dir, I_MUTEX_PARENT);
+-	entry = lookup_one_len(name, parent.dentry, strlen(name));
++	entry = lookup_one(mnt_idmap(parent.mnt), &q, parent.dentry);
+ 	if (IS_ERR(entry)) {
+ 		ret = PTR_ERR(entry);
+ 	} else {

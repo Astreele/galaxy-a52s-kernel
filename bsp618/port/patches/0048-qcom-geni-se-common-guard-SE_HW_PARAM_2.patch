@@ -1,0 +1,30 @@
+qcom-geni: do not redefine SE_HW_PARAM_2 from ACK 6.18 geni-se.h
+
+ACK 6.18 include/linux/soc/qcom/geni-se.h now defines SE_HW_PARAM_2, which
+QCOM's qcom-geni-se-common.h and msm_geni_serial.c also define.
+-Werror,-Wmacro-redefined breaks i2c-msm-geni, spi-msm-geni and msm_geni_serial.
+
+--- a/bsp612/soc-repo/include/linux/qcom-geni-se-common.h
++++ b/bsp612/soc-repo/include/linux/qcom-geni-se-common.h
+@@ -100,7 +100,9 @@
+ #define SE_DMA_RX_IRQ_EN_CLR	(0xD50)
+ 
+ #define TX_GENI_CANCEL_IRQ		(BIT(14))
++#ifndef SE_HW_PARAM_2
+ #define SE_HW_PARAM_2                   (0xE2C)
++#endif
+ /* DMA DEBUG Register fields */
+ #define DMA_TX_ACTIVE			(BIT(0))
+ #define DMA_RX_ACTIVE			(BIT(1))
+--- a/bsp612/soc-repo/drivers/tty/serial/msm_geni_serial.c
++++ b/bsp612/soc-repo/drivers/tty/serial/msm_geni_serial.c
+@@ -62,7 +62,9 @@
+ #define M_FW_ERR_STATUS			(0x628)
+ #define M_GP_LENGTH			(0x910)
+ #define S_GP_LENGTH			(0x914)
++#ifndef SE_HW_PARAM_2
+ #define SE_HW_PARAM_2			(0xE2C)
++#endif
+ #define SE_DMA_DEBUG_REG0		(0xE40)
+ #define SE_DMA_IF_EN			(0x004)
+ #define SE_GENI_GENERAL_CFG		(0x10)
