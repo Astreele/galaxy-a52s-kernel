@@ -1,0 +1,8 @@
+variant=6.18-ack
+rom_key=no-rom
+rom_images_branch=infinity-x
+source_ref=6.18-dev
+source_sha=7ffba9f
+krel=6.18.33-Astra-4k-g00c8666046c2
+built_utc=2026-12-31T14:29:42Z
+inputs_sha256=f69c786a9149283b282837e6206211a71e7af6e3e442d6ff1b7845d89895d67c
