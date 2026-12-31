@@ -847,12 +847,28 @@ def upstream():
     for rel, ack_rel, why in UPSTREAM:
         d = os.path.join(SRC, rel)
         os.makedirs(d, exist_ok=True)
+        ack_dir = os.path.join(R, 'ack', ack_rel)
+        ack_files = set(os.listdir(ack_dir)) if os.path.isdir(ack_dir) else set()
         for f in os.listdir(d):
+            # Keep Qualcomm-specific files (Kconfig*, and anything ACK does not ship, e.g.
+            # qrtr-gunyah.c) so the module set and Kconfig graph stay intact; replace only
+            # the ACK-originated sources/Makefile with ACK 6.18 versions.
+            if f.startswith('Kconfig') or f not in ack_files:
+                continue
             p = os.path.join(d, f)
             shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.remove(p)
-        mk = open(os.path.join(R, 'ack', ack_rel, 'Makefile')).read()
+        old_mk_path = os.path.join(d, 'Makefile')
+        old_mk = open(old_mk_path).read() if os.path.isfile(old_mk_path) else ''
+        mk = open(os.path.join(ack_dir, 'Makefile')).read()
+        extra = ''
+        # Preserve Qualcomm-specific module entries (e.g. qrtr-gunyah) that ACK's Makefile
+        # does not know about, so they keep building against the new sources.
+        for line in old_mk.splitlines():
+            if 'qrtr-gunyah' in line or 'qrtr_gunyah' in line:
+                extra += line + '\n'
         open(os.path.join(d, 'Makefile'), 'w').write(
-            mk + '\n# bsp618/port: ACK 6.18 Makefile and sources (soc-repo copy replaced, see '
+            mk + ('\n' + extra if extra else '') +
+            '\n# bsp618/port: ACK 6.18 Makefile and sources (soc-repo copy replaced, see '
             'port618.py UPSTREAM)\n')
         log_edit('upstream', os.path.join(d, 'Makefile'), 1)
 
