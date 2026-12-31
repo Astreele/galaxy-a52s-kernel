@@ -264,9 +264,42 @@ case "$VARIANT" in
     tools/fetch-sources.sh 2>&1 | tee "$OUT_DIR/logs/fetch-sources.log"
     tools/prepare-vendored.sh 2>&1 | tee "$OUT_DIR/logs/prepare-vendored.log"
 
+    # port618.py copies bsp612/soc-repo; build it from donors + patches (git-ignored)
+    bsp612/assemble.sh 2>&1 | tee "$OUT_DIR/logs/assemble.log"
+
+    # port618.py also copies bsp612/techpacks (created by techpacks-probe locally); the CI
+    # checkout has only the mm-drivers module built above, which audio/gpu build.sh need
+    mkdir -p "$WORK_DIR/bsp612/techpacks"
+    if [ -d "$WORK_DIR/drivers612/display/techpack/mm-drivers" ]; then
+      ln -sfn "$WORK_DIR/drivers612/display/techpack/mm-drivers" "$WORK_DIR/bsp612/techpacks/mm-drivers"
+    fi
+
     # bsp618/build-survey.sh expects $WORK_DIR/ack (same commit as bsp618/src/ack in SOURCES.lock)
     if [ ! -e "$WORK_DIR/ack" ]; then
       tools/fetch-sources.sh ack 2>&1 | tee -a "$OUT_DIR/logs/fetch-sources.log"
+    fi
+
+    # patches/ack-6.18: tracked bring-up changes on clean ACK 6.18.33 (COMMAND_LINE_SIZE 4096,
+    # a52ram early console, kexec FDT). Without this, boot_command_line is 2048 bytes and the
+    # kernel cuts off the second half of the Samsung ABL boot arguments (em.model, bootloader...).
+    ACK_DIR="$WORK_DIR/ack"
+    ACK_TRACKED="$WORK_DIR/patches/ack-6.18/0001-a52sxq-tracked-changes.diff"
+    if [ -e "$ACK_DIR" ] && [ -f "$ACK_TRACKED" ]; then
+      if patch -p1 -d "$ACK_DIR" --batch --forward -s --dry-run < "$ACK_TRACKED" >/dev/null 2>&1; then
+        cp -f "$WORK_DIR/patches/ack-6.18/files/a52ram.c" "$ACK_DIR/arch/arm64/kernel/a52ram.c"
+        cp -f "$WORK_DIR/patches/ack-6.18/sm7325-samsung-a52sxq.dts" "$ACK_DIR/arch/arm64/boot/dts/qcom/sm7325-samsung-a52sxq.dts"
+        cp -f "$WORK_DIR/patches/ack-6.18/a52sxq_gki.fragment" "$ACK_DIR/arch/arm64/configs/a52sxq_gki.fragment"
+        patch -p1 -d "$ACK_DIR" --batch --forward -s < "$ACK_TRACKED"
+        note "ack_tracked_changes=applied"
+      elif patch -p1 -d "$ACK_DIR" --batch --reverse -s --dry-run < "$ACK_TRACKED" >/dev/null 2>&1; then
+        note "ack_tracked_changes=present"
+      else
+        echo "ERROR: $(basename "$ACK_TRACKED") does not apply to ack/" >&2
+        exit 1
+      fi
+    else
+      echo "ERROR: ack/ or $ACK_TRACKED is missing" >&2
+      exit 1
     fi
 
     if [ "$SOURCE_REF" = "astra" ]; then
@@ -281,9 +314,34 @@ case "$VARIANT" in
       export KERNELRELEASE="$ASTRA_KREL618"
     fi
 
-    bsp618/build-survey.sh gki config 2>&1 | tee "$OUT_DIR/logs/bsp618-kernel.log"
-    bsp618/port/build618.sh 2>&1 | tee "$OUT_DIR/logs/bsp618-port.log"
+    # ACK-tree fixes kept in bsp618/port/patches/ack-*.patch (port618.py skips these:
+    # they are not for bsp618/src). Apply them to ack/ before the GKI build.
+    for p in "$WORK_DIR"/bsp618/port/patches/ack-*.patch; do
+      [ -e "$p" ] || continue
+      if patch -p1 -d "$WORK_DIR/ack" --batch --forward -s --dry-run < "$p" >/dev/null 2>&1; then
+        patch -p1 -d "$WORK_DIR/ack" --batch --forward -s < "$p"
+        note "ack_patch_applied=$(basename "$p")"
+      elif patch -p1 -d "$WORK_DIR/ack" --batch --reverse -s --dry-run < "$p" >/dev/null 2>&1; then
+        note "ack_patch_present=$(basename "$p")"
+      else
+        echo "ERROR: $(basename "$p") does not apply to ack/" >&2
+        exit 1
+      fi
+    done
+
+    # A fresh checkout has no git-ignored bsp618/survey-src or bsp618/src. Build the GKI first
+    # (it needs only ack/), then the port tree (port618.py reads out-survey/gki/Module.symvers),
+    # then the lahaina module config against bsp618/src.
+    bsp618/build-survey.sh gki 2>&1 | tee "$OUT_DIR/logs/bsp618-gki.log"
+    bsp618/port/build618.sh port 2>&1 | tee "$OUT_DIR/logs/bsp618-port-init.log"
+    SURVEY_SRC="$WORK_DIR/bsp618/src" SURVEY_LOGS="$WORK_DIR/bsp618/out-port/logs" \
+      SURVEY_RESULTS="$WORK_DIR/bsp618/out-port" \
+      bsp618/build-survey.sh config 2>&1 | tee "$OUT_DIR/logs/bsp618-kernel.log"
+    bsp618/port/build618.sh soc drivers report 2>&1 | tee "$OUT_DIR/logs/bsp618-port.log"
     bsp618/android/mkdist-618.sh 2>&1 | tee "$OUT_DIR/logs/bsp618-mkdist.log"
+    # dsp stage loads qcom_pd_mapper_a52.ko; the 6.18 build makes qcom_pd_mapper.ko (soc-repo)
+    PDKO="$WORK_DIR/bsp618/src/bsp612/soc-repo-staging/drivers/soc/qcom/qcom_pd_mapper.ko"
+    [ -f "$PDKO" ] && cp -f "$PDKO" "$WORK_DIR/bsp618/src/drivers612/hwbringup/pdmapper/qcom_pd_mapper_a52.ko"
 
     DIST_DIR="$WORK_DIR/bsp618/android/out/dist"
     IMAGE_PATH="$DIST_DIR/Image"
