@@ -771,6 +771,12 @@ DROPPED = [
      'on-die, WCN6750 on AHB), nothing enumerates (5.4 built it in, no device); a port would '
      'have to re-derive its private copy of the AER core\'s per-device stats (6.18 aer_info). '
      'Only mhi.ko imports it (msm_pcie_allow/prevent_l1); mhi is not loaded either (no MHI device)'),
+    ('bsp612/soc-repo/drivers/hwtracing/coresight/Makefile',
+     r'obj-\$\(CONFIG_CORESIGHT_SOURCE_ETM4X\)\s*\+=\s*coresight-etm4x\.o',
+     'bsp612/soc-repo-staging/drivers/hwtracing/coresight/coresight-etm4x',
+     'Fork of the ARM CoreSight ETMv4 source; not part of the 6.12 module set and not needed '
+     'on 6.18: GKI 6.18 already builds coresight-etm4x.ko (CONFIG_CORESIGHT_SOURCE_ETM4X=m), '
+     'and the vendor copy fails on the 6.15 sysreg renames (TRFCR_ELx_* names)'),
 ]
 
 

@@ -194,11 +194,11 @@ jobs:
           "${HOST_TOOLS_DIR}/pahole/bin/pahole" --version || pahole --version || true
 
       - name: Fetch ROM images (optional/configurable)
-        if: inputs.packaging_mode != 'artifacts-only' && inputs.rom_images_repo != ''
+        if: (github.event_name == 'push' || inputs.rom_images_repo != '') && inputs.packaging_mode != 'artifacts-only'
         env:
-          ROM_REPO: ${{ inputs.rom_images_repo }}
+          ROM_REPO: ${{ github.event_name == 'push' && 'https://github.com/Astreele/rom-images' || inputs.rom_images_repo }}
           ROM_BRANCH: ${{ inputs.rom_images_branch || 'infinity-x' }}
-          PACKAGING_MODE: ${{ inputs.packaging_mode }}
+          PACKAGING_MODE: ${{ inputs.packaging_mode || 'auto' }}
           ROM_IMAGES_TOKEN: ${{ secrets.ROM_IMAGES_TOKEN }}
         run: |
           set -euo pipefail
@@ -231,7 +231,7 @@ jobs:
         env:
           SOURCE_REF: ${{ inputs.source_ref || github.ref_name }}
           ROM_IMAGES_BRANCH: ${{ inputs.rom_images_branch || 'infinity-x' }}
-          PACKAGING_MODE: ${{ inputs.packaging_mode }}
+          PACKAGING_MODE: ${{ inputs.packaging_mode || 'auto' }}
           FORCE_REBUILD_PARTS: ${{ inputs.force_rebuild_parts }}
           ASTRA_KREL: '6.12.97-Astra-4k-g11eb79be566c'
           ASTRA_KREL618: '6.18.33-Astra-4k-g00c8666046c2'
@@ -255,8 +255,8 @@ jobs:
           {
             echo "### Build: \`${{ matrix.variant }}\`"
             echo "- Source ref: \`${{ inputs.source_ref || github.ref_name }}\`"
-            echo "- ROM images: \`${{ inputs.rom_images_repo || '(none)' }}\` @ \`${{ inputs.rom_images_branch || 'infinity-x' }}\`"
-            echo "- Packaging mode: \`${{ inputs.packaging_mode }}\`"
+            echo "- ROM images: \`${{ github.event_name == 'push' && 'https://github.com/Astreele/rom-images' || (inputs.rom_images_repo || '(none)') }}\` @ \`${{ inputs.rom_images_branch || 'infinity-x' }}\`"
+            echo "- Packaging mode: \`${{ inputs.packaging_mode || 'auto' }}\`"
             echo "- Vendor parts rebuilt: \`${{ steps.build.outputs.parts_updated || 'false' }}\`"
             if [ -f "${OUT_DIR}/BUILD-SUMMARY.txt" ]; then
               echo ""
