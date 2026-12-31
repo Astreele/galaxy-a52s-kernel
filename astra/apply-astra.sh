@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# Integrate Astra features into a staged 6.12 kernel source tree:
+# Integrate Astra features into a staged 6.12 or 6.18 kernel source tree:
 #   - Droidspaces SYSVIPC kABI patch (001.GKI-6.12-or-above-fix_sysvipc_kabi.patch)
 #   - BakaSU v1.0.0 (5a0e8dd6cbfe62690d8060a3c3e98d35fe686eac)
-#   - SUSFS v2.4.0 (simonpunk/susfs4ksu, gki-android16-6.12 @ 645cbae074d0c2d13490af771ec35326e399e816)
+#   - SUSFS v2.4.0:
+#       6.12: simonpunk/susfs4ksu, gki-android16-6.12 @ 645cbae074d0c2d13490af771ec35326e399e816
+#       6.18: LingLuo17/susfs4ksu, gki-android17-6.18 @ 7d7ca876edd9e11990f739fb72ad0789bc784932
 #   - NoMount v2.4.0 (maxsteeel/nomount @ 950d2ca6193d26fcd460e39397c31758e04d06ae)
 #   - Astra config fragment (droidspaces + mountify + nomount + bakasu + susfs)
+#
+# The kernel version is read from <kernel_src_dir>/Makefile.
 #
 # Usage:
 #   astra/apply-astra.sh <kernel_src_dir> [--with-bakasu-susfs]
@@ -20,14 +24,34 @@ mkdir -p "$CACHE_DIR"
 BAKASU_REPO="https://github.com/Baka-SU/BakaSU.git"
 BAKASU_SHA="5a0e8dd6cbfe62690d8060a3c3e98d35fe686eac"       # v1.0.0
 
-SUSFS_REPO="https://gitlab.com/simonpunk/susfs4ksu.git"
-SUSFS_BRANCH="gki-android16-6.12"
-SUSFS_SHA="645cbae074d0c2d13490af771ec35326e399e816"        # v2.4.0
-
 NOMOUNT_REPO="https://github.com/maxsteeel/nomount.git"
 NOMOUNT_SHA="950d2ca6193d26fcd460e39397c31758e04d06ae"      # v2.4.0
 
 [ -d "$KSRC/fs" ] && [ -d "$KSRC/drivers" ] || { echo "[astra] ERROR: $KSRC does not look like a kernel source tree" >&2; exit 1; }
+
+KVERSION="$(sed -n 's/^VERSION = //p' "$KSRC/Makefile" | head -n 1)"
+KPATCHLEVEL="$(sed -n 's/^PATCHLEVEL = //p' "$KSRC/Makefile" | head -n 1)"
+KVER="${KVERSION}.${KPATCHLEVEL}"
+
+case "$KVER" in
+  6.12)
+    SUSFS_REPO="https://gitlab.com/simonpunk/susfs4ksu.git"
+    SUSFS_BRANCH="gki-android16-6.12"
+    SUSFS_SHA="645cbae074d0c2d13490af771ec35326e399e816"        # v2.4.0
+    SUSFS_PATCH_NAME="50_add_susfs_in_gki-android16-6.12.patch"
+    ;;
+  6.18)
+    SUSFS_REPO="https://github.com/LingLuo17/susfs4ksu.git"
+    SUSFS_BRANCH="gki-android17-6.18"
+    SUSFS_SHA="7d7ca876edd9e11990f739fb72ad0789bc784932"        # v2.4.0 (6.18 port)
+    SUSFS_PATCH_NAME="50_add_susfs_in_gki-android17-6.18.patch"
+    ;;
+  *)
+    echo "[astra] ERROR: unsupported kernel version '$KVER' (supported: 6.12, 6.18)" >&2
+    exit 1
+    ;;
+esac
+echo "[astra] Kernel version: $KVER (SUSFS $SUSFS_BRANCH @ ${SUSFS_SHA:0:12})"
 
 # ------------------------------------------------------------------ 1. Droidspaces SYSVIPC kABI patch
 echo "[astra] Applying Droidspaces SYSVIPC kABI patch..."
@@ -112,7 +136,7 @@ if [ "$MODE" = "--with-bakasu-susfs" ]; then
   fi
 
   echo "[astra] Integrating SUSFS v2.4.0 ($SUSFS_BRANCH @ $SUSFS_SHA)..."
-  SUSFS_DIR="$CACHE_DIR/susfs4ksu"
+  SUSFS_DIR="$CACHE_DIR/susfs4ksu-$KVER"
   if [ ! -d "$SUSFS_DIR/.git" ]; then
     git clone --depth 1 --branch "$SUSFS_BRANCH" "$SUSFS_REPO" "$SUSFS_DIR"
   fi
@@ -125,7 +149,8 @@ if [ "$MODE" = "--with-bakasu-susfs" ]; then
   cp -f "$SUSFS_DIR/kernel_patches/include/linux/susfs.h" "$KSRC/include/linux/susfs.h"
   cp -f "$SUSFS_DIR/kernel_patches/include/linux/susfs_def.h" "$KSRC/include/linux/susfs_def.h"
 
-  SUSFS_PATCH="$SUSFS_DIR/kernel_patches/50_add_susfs_in_gki-android16-6.12.patch"
+  SUSFS_PATCH="$SUSFS_DIR/kernel_patches/$SUSFS_PATCH_NAME"
+  [ -f "$SUSFS_PATCH" ] || { echo "[astra] ERROR: SUSFS patch not found: $SUSFS_PATCH" >&2; exit 1; }
   if grep -q 'ksu_handle_setresuid' "$KSRC/kernel/sys.c" && grep -q 'susfs_is_priority_uid_filtered' "$KSRC/block/ioprio.c"; then
     echo "[astra]   SUSFS v2.4.0 kernel patch already applied."
   else
@@ -141,9 +166,10 @@ if [ "$MODE" = "--with-bakasu-susfs" ]; then
     echo "[astra]   SUSFS v2.4.0 kernel patch applied."
   fi
 
-  # Optional RCU-walk safety fix from upstream release97 if it applies cleanly
+  # Optional RCU-walk safety fix from upstream release97 if it applies cleanly (6.12 only;
+  # the 6.18 SUSFS port already carries its own open-redirect walk fix)
   WALK_FIX="$ASTRA_DIR/../patches/oneui-612/release97/sus/0002-susfs-open-redirect-walk.patch"
-  if [ -f "$WALK_FIX" ]; then
+  if [ "$KVER" = "6.12" ] && [ -f "$WALK_FIX" ]; then
     if patch -d "$KSRC" -p1 --dry-run --batch --forward -f -F 3 < "$WALK_FIX" >/dev/null 2>&1; then
       patch -d "$KSRC" -p1 --batch --forward -f --no-backup-if-mismatch -F 3 < "$WALK_FIX"
       echo "[astra]   Applied 0002-susfs-open-redirect-walk.patch."

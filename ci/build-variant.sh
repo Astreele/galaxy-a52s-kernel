@@ -269,6 +269,18 @@ case "$VARIANT" in
       tools/fetch-sources.sh ack 2>&1 | tee -a "$OUT_DIR/logs/fetch-sources.log"
     fi
 
+    if [ "$SOURCE_REF" = "astra" ]; then
+      ASTRA_DIR="$(dirname "$CI_DIR")/astra"
+      ASTRA_KREL618="${ASTRA_KREL618:-6.18.33-Astra-4k-g00c8666046c2}"
+      note "astra=applied to 6.18 (BakaSU v1.0.0 + SUSFS v2.4.0 + NoMount v2.4.0 + Mountify + Droidspaces, target KERNELRELEASE=${ASTRA_KREL618})"
+      chmod +x "$ASTRA_DIR/apply-astra.sh"
+      ASTRA_CACHE_DIR="$ROOT_WS/astra-deps" "$ASTRA_DIR/apply-astra.sh" "$WORK_DIR/ack" --with-bakasu-susfs \
+        2>&1 | tee "$OUT_DIR/logs/apply-astra.log"
+      export ASTRA_FRAGMENT="$ASTRA_DIR/configs/droidspaces-mountify.fragment"
+      export ASTRA_LOCALVERSION="-Astra-4k"
+      export KERNELRELEASE="$ASTRA_KREL618"
+    fi
+
     bsp618/build-survey.sh gki config 2>&1 | tee "$OUT_DIR/logs/bsp618-kernel.log"
     bsp618/port/build618.sh 2>&1 | tee "$OUT_DIR/logs/bsp618-port.log"
     bsp618/android/mkdist-618.sh 2>&1 | tee "$OUT_DIR/logs/bsp618-mkdist.log"
@@ -281,6 +293,25 @@ case "$VARIANT" in
     [ -f "$SYS_MAP" ] && cp "$SYS_MAP" "$OUT_DIR/"
     [ -f "$WORK_DIR/bsp618/out-port/report.txt" ] && cp "$WORK_DIR/bsp618/out-port/report.txt" "$OUT_DIR/logs/bsp618-report.txt"
     [ -d "$DIST_DIR/lib/modules" ] && KREL="$(ls "$DIST_DIR/lib/modules" | head -n 1)"
+    if [ "$SOURCE_REF" = "astra" ] && [ -f "$ASTRA_FRAGMENT" ]; then
+      : > "$OUT_DIR/logs/astra-config-check.txt"
+      while IFS= read -r l; do
+        case "$l" in
+          ""|"#"*) continue ;;
+          *=*)
+            sym="${l%%=*}"
+            want="${l#*=}"
+            got="$(grep -E "^${sym}=" "$KERNEL_CONFIG_PATH" | cut -d= -f2 || echo "NOT_SET")"
+            if [ "$got" = "$want" ]; then
+              echo "OK      $sym=$got" >> "$OUT_DIR/logs/astra-config-check.txt"
+            else
+              echo "DIFF    $sym wanted=$want got=$got" >> "$OUT_DIR/logs/astra-config-check.txt"
+            fi
+            ;;
+        esac
+      done < "$ASTRA_FRAGMENT"
+      note "astra_config_diffs=$(grep -c '^DIFF' "$OUT_DIR/logs/astra-config-check.txt" || true)"
+    fi
     collect_modules_tar "$DIST_DIR/lib/modules" "gki-and-soc-${KREL:-6.18}"
 
     if [ -d "$WORK_DIR/bsp618/src/drivers612" ]; then

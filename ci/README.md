@@ -23,12 +23,14 @@ This branch adds a **manually triggered GitHub Actions workflow** without touchi
 
 ## Workflow Inputs
 
+A push to the **`6.18-dev`** branch automatically builds the single `6.18-ack` variant from `source_ref=astra` (6.18 Astra kernel).
+
 Go to **Actions → Build Galaxy A52s Kernel → Run workflow**:
 
 - **`build_all`**: build all 4 variants at once (overrides individual checkboxes).
 - **Individual checkboxes** (pick one or any combination):
   - `build_612_bsp` — `6.12.81` Qualcomm BSP (**pure GKI 2.0**, `android16-6.12`)
-  - `build_618_ack` — `6.18.33` ACK forward-port (GKI 2.0-based, `android17-6.18`)
+  - `build_618_ack` — `6.18.33` ACK forward-port (GKI 2.0-based, `android17-6.18`); with `source_ref=astra` it applies the Astra overlay (BakaSU + SUSFS + NoMount + Mountify + Droidspaces) and kernel release `6.18.33-Astra-4k-g00c8666046c2`
   - `build_612_97_plain` — `6.12.97` One UI 9 plain (GKI 2.0-based patched `Image`)
   - `build_612_97_susfs` — `6.12.97` One UI 9 ReSukiSU + SUSFS (GKI 2.0-based patched `Image`)
 - **`source_ref`**: branch/tag/SHA containing upstream kernel sources (default `main`).

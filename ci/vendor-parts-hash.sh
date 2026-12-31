@@ -52,7 +52,7 @@ ROM_DTBO="${5:-}"
   )
   case "$VARIANT" in
     6.18-ack)
-      PATHS+=("bsp618/port/patches" "bsp618/port/port618.py")
+      PATHS+=("bsp618/port/patches" "bsp618/port/port618.py" "bsp618/build-survey.sh")
       ;;
     6.12.97-plain|6.12.97-susfs)
       PATHS+=("patches/oneui-612/release97")

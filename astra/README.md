@@ -2,16 +2,22 @@
 
 Built on top of `ci-build` while keeping **`main`** 100% untouched for easy GitHub web-UI syncing from `kusti420/galaxy-a52s-kernel`.
 
+`astra/apply-astra.sh` supports both kernel targets: **6.12** (One UI 9 `6.12.97` and the Qualcomm BSP) and **6.18** (`6.18-ack`, ACK `android17-6.18`). The script reads the kernel version from the source tree's `Makefile` and picks the matching SUSFS patch.
+
 ## What's Added on `astra`
 
 | Feature | Version / Source | Notes |
 |---|---|---|
 | **BakaSU** | **`v1.0.0`** (`5a0e8dd6cbfe62690d8060a3c3e98d35fe686eac`) | Built-in (`CONFIG_KSU=y`), full history cloned for version code calculation |
-| **SUSFS** | **`v2.4.0`** (`simonpunk/susfs4ksu`, `gki-android16-6.12` @ `645cbae074d0c2d13490af771ec35326e399e816`) | Matches BakaSU `v1.0.0` inline hooks including `CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y` |
+| **SUSFS** | **`v2.4.0`** | 6.12: `simonpunk/susfs4ksu`, `gki-android16-6.12` @ `645cbae074d0c2d13490af771ec35326e399e816`. 6.18: `LingLuo17/susfs4ksu`, `gki-android17-6.18` @ `7d7ca876edd9e11990f739fb72ad0789bc784932`. Matches BakaSU `v1.0.0` inline hooks including `CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y` |
 | **NoMount** | **`v2.4.0`** (`maxsteeel/nomount` @ `950d2ca6193d26fcd460e39397c31758e04d06ae`) | Built-in (`CONFIG_NOMOUNT=y`) linked at `fs/nomount` |
 | **Mountify** | `CONFIG_TMPFS_XATTR=y` | Also enables `CONFIG_TMPFS_POSIX_ACL=y` |
 | **Droidspaces** | `001.GKI-6.12-or-above-fix_sysvipc_kabi.patch` + full config fragment | See audit below |
-| **Kernel naming** | **`6.12.97-Astra-4k-g11eb79be566c`** (configurable via `ASTRA_KREL` / workflow input) | Inserts `Astra` after the kernel version |
+| **Kernel naming** | **`6.12.97-Astra-4k-g11eb79be566c`** / **`6.18.33-Astra-4k-g00c8666046c2`** (configurable via `ASTRA_KREL` / `ASTRA_KREL618`) | Inserts `Astra` after the kernel version |
+
+## 6.18 Support (`6.18-dev`)
+
+On the `astra` branch with `build_618_ack` selected, `ci/build-variant.sh` now applies `astra/apply-astra.sh` to the ACK `android17-6.18` tree before building the GKI kernel and vendor modules. It uses the same BakaSU/SUSFS/NoMount/Mountify/Droidspaces config fragment as 6.12 and sets the 6.18 kernel release to `6.18.33-Astra-4k-g00c8666046c2`. Building `6.18-ack` with `source_ref=main` stays clean upstream.
 
 ## Droidspaces Config Audit (vs. `patches/oneui-612/release97/base/susfs.config`)
 

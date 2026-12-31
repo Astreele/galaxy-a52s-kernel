@@ -1,6 +1,9 @@
 name: Build Galaxy A52s Kernel (Astra)
 
 on:
+  push:
+    branches:
+      - 6.18-dev
   workflow_dispatch:
     inputs:
       build_all:
@@ -14,7 +17,7 @@ on:
         default: false
         type: boolean
       build_618_ack:
-        description: 'Build 6.18.33 ACK (android17-6.18 forward-port)'
+        description: 'Build 6.18.33 ACK (android17-6.18 forward-port; astra source = +BakaSU/SUSFS/NoMount/Mountify/Droidspaces)'
         required: false
         default: false
         type: boolean
@@ -79,6 +82,7 @@ jobs:
       - name: Compute build matrix
         id: select
         env:
+          EVENT_NAME: ${{ github.event_name }}
           BUILD_ALL: ${{ inputs.build_all }}
           BUILD_612_BSP: ${{ inputs.build_612_bsp }}
           BUILD_618_ACK: ${{ inputs.build_618_ack }}
@@ -98,7 +102,10 @@ jobs:
               {"variant": "6.12.97-susfs", "clang_key": "r547379-rust182",         "kfamily": "6.12.97"},
           ]
 
-          if flag("BUILD_ALL"):
+          # Pushes to 6.18-dev build only the 6.18 Astra kernel (source_ref defaults to astra).
+          if os.environ.get("EVENT_NAME") == "push":
+              selected = [v for v in all_variants if v["variant"] == "6.18-ack"]
+          elif flag("BUILD_ALL"):
               selected = all_variants
           else:
               wanted = []
@@ -226,6 +233,7 @@ jobs:
           PACKAGING_MODE: ${{ inputs.packaging_mode }}
           FORCE_REBUILD_PARTS: ${{ inputs.force_rebuild_parts }}
           ASTRA_KREL: '6.12.97-Astra-4k-g11eb79be566c'
+          ASTRA_KREL618: '6.18.33-Astra-4k-g00c8666046c2'
           CI_DIR: ${{ github.workspace }}/ci-scripts/ci
           CI_GENERATED_DIR: ${{ github.workspace }}/ci-scripts/ci/generated
         run: |

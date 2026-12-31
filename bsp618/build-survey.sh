@@ -28,22 +28,41 @@ RUSTBIN=${RUSTBIN:-$HOME/.rustup/toolchains/1.91.1-x86_64-unknown-linux-gnu/bin}
 export LIBCLANG_PATH=${LIBCLANG_PATH:-${ANDROID_TREE:-$HOME/android}/prebuilts/clang/host/linux-x86/clang-r584948b/lib}
 export KBUILD_BUILD_USER=android-build KBUILD_BUILD_HOST=localhost
 RUSTARGS="RUSTC=$RUSTBIN/rustc HOSTRUSTC=$RUSTBIN/rustc BINDGEN=${ANDROID_TREE:-$HOME/android}/prebuilts/clang-tools/linux-x86/bin/bindgen"
+# Optional Astra overlay (ci/build-variant.sh): config fragment + KERNELRELEASE for both builds.
+ASTRA_FRAGMENT=${ASTRA_FRAGMENT:-}
+ASTRA_LOCALVERSION=${ASTRA_LOCALVERSION:-}
+KERNELRELEASE=${KERNELRELEASE:-}
 J=${J:-$(nproc)}
-K="make -C $R/ack ARCH=arm64 LLVM=$CLANG/ $RUSTARGS"
+K="make -C $R/ack ARCH=arm64 LLVM=$CLANG/ $RUSTARGS${KERNELRELEASE:+ KERNELRELEASE=$KERNELRELEASE}"
 EXT="KCONFIG_EXT_PREFIX=$BSP/soc-repo/"
 mkdir -p "$L"
 
+set_astra_localversion() {  # <config>
+  if [ -n "$ASTRA_LOCALVERSION" ] && [ -f "$1" ]; then
+    sed -i "s|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION=\"$ASTRA_LOCALVERSION\"|" "$1"
+  fi
+}
+
 gki() {
   $K O="$O/gki" gki_defconfig >/dev/null
+  if [ -n "$ASTRA_FRAGMENT" ]; then
+    ( cd "$R/ack" && ARCH=arm64 LLVM=$CLANG/ \
+        scripts/kconfig/merge_config.sh -m -O "$O/gki" "$O/gki/.config" "$ASTRA_FRAGMENT" > "$L/merge_astra.log" 2>&1 )
+    set_astra_localversion "$O/gki/.config"
+    $K O="$O/gki" olddefconfig > "$L/olddefconfig.log" 2>&1
+  fi
   $K O="$O/gki" -j"$J" Image modules > "$L/gki.log" 2>&1; echo "gki rc=$?"
   [ -f "$O/gki/arch/arm64/boot/Image" ] && [ -f "$O/gki/Module.symvers" ]
 }
 
 config() {
   local LAH=$O/lahaina
+  local FRAGS=("$R/bsp612/lahaina_perf.fragment")
   $K O="$LAH" $EXT gki_defconfig >/dev/null
+  [ -n "$ASTRA_FRAGMENT" ] && FRAGS=("$ASTRA_FRAGMENT" "${FRAGS[@]}")
   ( cd "$R/ack" && ARCH=arm64 LLVM=$CLANG/ KCONFIG_EXT_PREFIX=$BSP/soc-repo/ \
-      scripts/kconfig/merge_config.sh -m -O "$LAH" "$LAH/.config" "$R/bsp612/lahaina_perf.fragment" > "$L/merge_config.log" 2>&1 )
+      scripts/kconfig/merge_config.sh -m -O "$LAH" "$LAH/.config" "${FRAGS[@]}" > "$L/merge_config.log" 2>&1 )
+  set_astra_localversion "$LAH/.config"
   $K O="$LAH" $EXT olddefconfig > "$L/olddefconfig.log" 2>&1
   : > "$O/config-not-taken.txt"
   while IFS= read -r l; do
