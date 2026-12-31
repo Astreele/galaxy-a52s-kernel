@@ -3,12 +3,12 @@
 # for the selected galaxy-a52s-kernel CI variant.
 set -euo pipefail
 
-VARIANT="${1:?usage: fetch-toolchains.sh <6.12-bsp|6.18-ack|6.12.97-plain|6.12.97-susfs>}"
+VARIANT="${1:?usage: fetch-toolchains.sh <6.12-bsp|6.18-ack|6.18.70-susfs|6.12.97-plain|6.12.97-susfs>}"
 ANDROID_TREE="${ANDROID_TREE:-$HOME/android}"
 HOST_TOOLS_DIR="${HOST_TOOLS_DIR:-$HOME/host-tools}"
 PB="${ANDROID_TREE}/prebuilts"
 
-mkdir -p "$PB/clang/host/linux-x86" "$PB/clang-tools/linux-x86" "$HOST_TOOLS_DIR"
+mkdir -p "$PB/clang/host/linux-x86" "$PB/clang-tools/linux-x86" "$PB/clang-tools-kernel-2026/linux-x86" "$PB/rust-toolchain/linux-x86" "$HOST_TOOLS_DIR"
 
 fetch_archive() {
   local url="$1" dest="$2" marker="$3"
@@ -49,25 +49,25 @@ fetch_git_shallow() {
   git clone --depth 1 "$url" "$dest"
 }
 
-# Verified AOSP prebuilt archive URLs (HTTP 200 checked 2026-12-27):
+# Verified AOSP prebuilt archive URLs (HTTP 200 checked 2026-12-29):
 CLANG_R547379_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r547379.tar.gz"
 CLANG_R596125_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/mirror-goog-main-llvm-toolchain-source/clang-r596125.tar.gz"
-# bsp618/build-survey.sh requires libclang from r584948c (22.0.1) for bindgen 0.72.0 + rust/
-# (main-kernel-2026's clang-r584948b directory is now an empty .keep stub)
-CLANG_R584948C_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main-kernel-2026/clang-r584948c.tar.gz"
 CLANG_TOOLS_URL="https://android.googlesource.com/platform/prebuilts/clang-tools/+archive/refs/heads/main/linux-x86.tar.gz"
-
-# Always need bindgen from AOSP clang-tools
-fetch_archive "$CLANG_TOOLS_URL" "$PB/clang-tools/linux-x86" "bin/bindgen"
+# ACK android17-6.18 (6.18.70) needs bindgen >= 0.72.1 for --with-attribute-custom-enum,
+# libclang 22, and the Android Rust 1.91.1.p5 toolchain (with -Zomit-crate-disambiguators).
+CLANG_TOOLS_KERNEL_2026_URL="https://android.googlesource.com/platform/prebuilts/clang-tools/+archive/refs/heads/main-kernel-2026/linux-x86.tar.gz"
+RUST_TOOLCHAIN_1911P5_URL="https://android.googlesource.com/platform/prebuilts/rust-toolchain/linux-x86/+archive/refs/heads/main-kernel-2026/1.91.1.p5.tar.gz"
 
 case "$VARIANT" in
   6.12-bsp|6.12.97-plain|6.12.97-susfs)
+    fetch_archive "$CLANG_TOOLS_URL" "$PB/clang-tools/linux-x86" "bin/bindgen"
     fetch_archive "$CLANG_R547379_URL" "$PB/clang/host/linux-x86/clang-r547379" "bin/clang"
     ensure_rust "1.82.0"
     ;;
-  6.18-ack)
+  6.18-ack|6.18.70-susfs)
+    fetch_archive "$CLANG_TOOLS_KERNEL_2026_URL" "$PB/clang-tools-kernel-2026/linux-x86" "bin/bindgen"
     fetch_archive "$CLANG_R596125_URL" "$PB/clang/host/linux-x86/clang-r596125" "bin/clang"
-    fetch_archive "$CLANG_R584948C_URL" "$PB/clang/host/linux-x86/clang-r584948c" "lib/libclang.so"
+    fetch_archive "$RUST_TOOLCHAIN_1911P5_URL" "$PB/rust-toolchain/linux-x86/1.91.1.p5" "bin/rustc"
     ensure_rust "1.91.1"
     ;;
   *)

@@ -193,11 +193,11 @@ else
 	BSP=$TOP/bsp618; DIST=$BSP/android/out/dist; KCONFIG=$DIST/gki.config
 	SYMVERS=$BSP/out-survey/gki/Module.symvers
 	CLANG=$PB/clang/host/linux-x86/clang-r596125/bin
-	RUSTBIN=$HOME/.rustup/toolchains/1.91.1-x86_64-unknown-linux-gnu/bin
-	export LIBCLANG_PATH=$PB/clang/host/linux-x86/clang-r584948c/lib
+	RUSTBIN=$PB/rust-toolchain/linux-x86/1.91.1.p5/bin
+	export LIBCLANG_PATH=$PB/clang/host/linux-x86/clang-r596125/lib
 	# the make line of bsp618/build-survey.sh (the port's "extra" build of this same module)
 	KMAKE=(make -s -C "$TOP/ack" ARCH=arm64 LLVM="$CLANG/" RUSTC="$RUSTBIN/rustc" HOSTRUSTC="$RUSTBIN/rustc"
-		BINDGEN=$PB/clang-tools/linux-x86/bin/bindgen O="$BSP/out-survey/lahaina" KCONFIG_EXT_PREFIX="$BSP/src/bsp612/soc-repo/")
+		BINDGEN=$PB/clang-tools-kernel-2026/linux-x86/bin/bindgen O="$BSP/out-survey/lahaina" KCONFIG_EXT_PREFIX="$BSP/src/bsp612/soc-repo/")
 	DSPBOOT_KBUILD=$BSP/src/drivers612/realboot/modules/dspboot/Kbuild   # + -Wno-error=missing-prototypes
 	TREF=$BSP/android/out/android-r02-618.dtb  # bsp618/android/mkdtb-618.sh = KEXEC_BASE of ab618-a8
 	# kexec-only: earlycon=a52ram ring (the Samsung ABL strips earlycon= on a real boot anyway)
