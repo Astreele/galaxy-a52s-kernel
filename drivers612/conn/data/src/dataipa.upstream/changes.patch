@@ -3635,3 +3635,60 @@
  		ipa_pm_deferred_deactivate(rmnet_ll_ipa3_ctx->rmnet_ll_pm_hdl);
  
  	if (atomic_read(
+
+--- a/drivers/platform/msm/ipa/ipa_v3/ipa_dp.c
++++ b/drivers/platform/msm/ipa/ipa_v3/ipa_dp.c
+@@ -511,6 +511,10 @@
+ 	while (budget > 0 && atomic_read(&sys->xmit_eot_cnt) > 0) {
+ 		if (unlikely(list_empty(&sys->head_desc_list))) {
+ 			IPADBG_LOW("list is empty");
++			/* No wrapper owns these counts any more. Clearing them
++			 * keeps the NAPI reschedule loop from spinning forever.
++			 */
++			atomic_set(&sys->xmit_eot_cnt, 0);
+ 			break;
+ 		}
+ 		this_pkt = list_first_entry(&sys->head_desc_list,
+@@ -535,20 +539,24 @@
+ poll_tx:
+ 	tx_done += ipa3_napi_tx_complete(sys, budget - tx_done);
+ 	if (tx_done < budget) {
++		/*
++		 * Complete NAPI and let the core track a concurrent schedule:
++		 * 6.18 sets MISSED in napi_schedule_prep() when SCHED is already
++		 * set, and napi_complete_done() keeps SCHED and requeues the poll.
++		 * Avoid the separate in_napi_context flag, whose unordered store
++		 * and load can lose an EOT wakeup.
++		 */
+ 		napi_complete(napi_tx);
+-		atomic_set(&sys->in_napi_context, 0);
+ #if (KERNEL_VERSION(6, 7, 0) > LINUX_VERSION_CODE)
+ 		/*if we got an EOT while we marked NAPI as complete*/
+ 		if (atomic_read(&sys->xmit_eot_cnt) > 0 &&
+-		    !atomic_cmpxchg(&sys->in_napi_context, 0, 1)
+-		    && napi_reschedule(napi_tx)) {
++		    napi_reschedule(napi_tx)) {
+ 			goto poll_tx;
+ 		}
+ #else
+ 		/*if we got an EOT while we marked NAPI as complete*/
+ 		if (atomic_read(&sys->xmit_eot_cnt) > 0 &&
+-		    !atomic_cmpxchg(&sys->in_napi_context, 0, 1)
+-		    && napi_schedule(napi_tx)) {
++		    napi_schedule(napi_tx)) {
+ 			goto poll_tx;
+ 		}
+ #endif
+@@ -6657,8 +6665,10 @@
+ 			 * ever completed. Count the EOT as 5.4 did.
+ 			 */
+ 			atomic_inc(&tx_pkt->sys->xmit_eot_cnt);
+-			if(!atomic_cmpxchg(&tx_pkt->sys->in_napi_context, 0, 1))
+-				napi_schedule(&tx_pkt->sys->napi_tx);
++			/* Always tell the core: if the poll is still running,
++			 * SCHED is set and the core records MISSED.
++			 */
++			napi_schedule(&tx_pkt->sys->napi_tx);
+ 		} else {
+ 			atomic_inc(&tx_pkt->sys->xmit_eot_cnt);
+ 			tasklet_schedule(&tx_pkt->sys->tasklet);
