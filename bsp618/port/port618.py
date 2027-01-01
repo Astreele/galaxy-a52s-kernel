@@ -831,10 +831,6 @@ UPSTREAM = [
      'cfg80211: ACK 6.18.70 added michael-mic.o; the soc-repo 6.12 Makefile omits it, so '
      'cfg80211_michael_mic_failure is missing and wlan.ko fails to link. Use ACK 6.18 '
      'sources and Makefile.'),
-    ('bsp612/soc-repo/net/qrtr', 'net/qrtr',
-     'qrtr: ACK 6.18.70 updated af_qrtr.c; the soc-repo 6.12 copy (plus the 0027 yupik ril '
-     'silent ssr edit) does not compile against the 6.18 headers. Use ACK 6.18 sources and '
-     'Makefile; the 0027 ioctl changes are re-added by port patch 0141.'),
     ('bsp612/soc-repo/drivers/gpu/drm/display', 'drivers/gpu/drm/display',
      'drm_display_helper: the soc-repo copy is an unmodified older snapshot of upstream (its '
      'diff to ACK 6.12 only reverts later upstream fixes; Qualcomm changed nothing but the '
