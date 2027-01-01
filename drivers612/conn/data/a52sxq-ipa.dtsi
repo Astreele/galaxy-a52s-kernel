@@ -34,25 +34,32 @@
 	 */
 
 	/*
-	 * 6.12: qcom,iommu-dma-addr-pool is no longer honoured by the IOMMU layer. The window is
-	 * given by reserving everything OUTSIDE it with iommu-addresses (same 512 MiB window at
-	 * 0x20000000 as the 5.4 pool), and the driver itself reads qcom,ipa-dma-addr-pool
-	 * (ipa.c, AP/UC cb probe; it still falls back to the old name).
+	 * 6.12+: qcom,iommu-dma-addr-pool is not used by the IOMMU layer. The 512 MiB DMA window
+	 * (0x20000000..0x3fffffff, same as 5.4) is carved out by reserving everything outside it with
+	 * iommu-addresses. The IPA driver reads qcom,ipa-dma-addr-pool (ipa.c AP/UC cb probe).
+	 *
+	 * The iommu-addresses entries are 2 address cells + 2 size cells (they name the SMMU cb as
+	 * the bus). #address-cells/#size-cells = <2> on ipa_hw gives those cells to of_translate_dma_region();
+	 * without them /soc's 1+1 is used, the entries are misread and no reservation is applied
+	 * ("Cannot reserve IOVA region of 0 size"), so DMA API IOVAs can collide with IPA's fixed
+	 * maps (SMEM/IMEM and buffers from va_end). Keep only the <4 GiB entries: a 0x1_0000_0000 base
+	 * is truncated to 0 when translated through /soc (#address-cells 1), and fastmap ignores IOVAs
+	 * above 4 GiB anyway. Same fix as drivers612/modem/dt/ipa-iova-fix.sh.
 	 */
 	ipa_ap_iova: ipa_ap_iommu_region_partition {
 		iommu-addresses = <&ipa_smmu_ap 0x0 0x0 0x0 0x20000000>,
-				  <&ipa_smmu_ap 0x0 0x40000000 0x0 0xc0000000>,
-				  <&ipa_smmu_ap 0x1 0x0 0xf 0x0>;
+				  <&ipa_smmu_ap 0x0 0x40000000 0x0 0xc0000000>;
 	};
 
 	ipa_uc_iova: ipa_uc_iommu_region_partition {
 		iommu-addresses = <&ipa_smmu_uc 0x0 0x0 0x0 0x20000000>,
-				  <&ipa_smmu_uc 0x0 0x40000000 0x0 0xc0000000>,
-				  <&ipa_smmu_uc 0x1 0x0 0xf 0x0>;
+				  <&ipa_smmu_uc 0x0 0x40000000 0x0 0xc0000000>;
 	};
 
 	ipa_hw: qcom,ipa@1e00000 {
 		compatible = "qcom,ipa";
+		#address-cells = <2>;
+		#size-cells = <2>;
 		mboxes = <&qmp_aop 0>;
 		qcom,qmp = <&aoss_qmp>;		/* 6.12: ipa3_get_qmp() uses qmp_get(dev); unverified */
 		reg = <0x1e00000 0x84000>, <0x1e04000 0x23000>;

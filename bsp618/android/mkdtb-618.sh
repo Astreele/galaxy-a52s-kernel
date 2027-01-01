@@ -23,6 +23,10 @@ mkdir -p "$(dirname "$OUT")"
 # output; applied again (idempotent) so an older input cannot give a 6.18 tree in the other
 # layout. Needs the 0009 geni modules (bsp612/patches/soc-repo/0009; 6.18 ramdisk a9 and later).
 python3 -I drivers612/boarddt/tools/sysfscompat.py apply -q "$IN" "$OUT"
+# IPA SMMU IOVA windows (idempotent; see drivers612/modem/dt/ipa-iova-fix.sh and README 9b).
+if [ "${IPA_IOVA_FIX:-1}" = 1 ]; then
+  "$(dirname "$0")/../../drivers612/modem/dt/ipa-iova-fix.sh" "$OUT"
+fi
 N=/reserved-memory/a52ram@f0be0000
 fdtget -l "$OUT" /reserved-memory | grep -qi '^a52ram' && { echo "$IN already has an a52ram node" >&2; exit 1; }
 [ "$(fdtget "$OUT" /reserved-memory '#address-cells') $(fdtget "$OUT" /reserved-memory '#size-cells')" = "2 2" ] || { echo "unexpected cells" >&2; exit 1; }
