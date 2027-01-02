@@ -29,6 +29,28 @@ printf '0x00000000\tneeded\tvmlinux\tEXPORT_SYMBOL\t\n' >>"$gki"
 # check() reads the header Kbuild generated: a release one has none of the debug options.
 mkdir -p "$wk/qcacld-3.0/configs"
 echo '#define CONFIG_QCA_CLD_WLAN 1' >"$wk/qcacld-3.0/configs/kbuild_defines.h"
+# Default qcacld build must pass the seven release logging options (5.4 did not have them).
+mkdir -p "$root/bin"
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/args"\n' "$root" >"$root/bin/make"
+chmod +x "$root/bin/make"
+rel_opts='CONFIG_WLAN_LOG_DEBUG CONFIG_VERBOSE_DEBUG CONFIG_DEBUG_RX_RING_BUFFER CONFIG_DP_TRACE CONFIG_RX_HASH_DEBUG CONFIG_ENABLE_HAL_REG_WR_HISTORY CONFIG_WLAN_POWER_DEBUG'
+check_log_args() { # release: all seven =n; debug: none passed (WLAN_DEBUG_LOG=1)
+  local k
+  for k in $rel_opts; do
+    if [ "$1" = release ]; then
+      grep -qx "$k=n" "$root/args" || { echo "default build does not pass $k=n" >&2; exit 1; }
+    else
+      ! grep -q "^$k=" "$root/args" || { echo "WLAN_DEBUG_LOG=1 still passes $k" >&2; exit 1; }
+    fi
+  done
+}
+rm -f "$root/args"
+PATH="$root/bin:$PATH" WLAN_DEBUG_LOG= bash "$dir/build.sh" qcacld >/dev/null 2>&1 || true
+[ -s "$root/args" ] || { echo "build.sh qcacld did not call make" >&2; exit 1; }
+check_log_args release
+rm -f "$root/args"
+PATH="$root/bin:$PATH" WLAN_DEBUG_LOG=1 bash "$dir/build.sh" qcacld >/dev/null 2>&1 || true
+check_log_args debug
 expect 1 'missing module'
 clang --target=aarch64-linux-gnu -c -x c -o "$root/example" - <<'C'
 __attribute__((section(".modinfo"))) const char version[] = "vermagic=6.12.81";

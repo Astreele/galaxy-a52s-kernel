@@ -171,7 +171,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            bc bison build-essential ca-certificates cmake cpio curl \
+            bc bison build-essential ca-certificates clang cmake cpio curl \
             device-tree-compiler dwarves file flex git jq kmod \
             libdw-dev libelf-dev libncurses-dev libssl-dev lz4 \
             pkg-config python3 rsync tar unzip xz-utils zip zlib1g-dev zstd
@@ -239,6 +239,30 @@ jobs:
           CI_GENERATED_DIR: ${{ github.workspace }}/ci-scripts/ci/generated
         run: |
           ci-scripts/ci/build-variant.sh "${{ matrix.variant }}"
+
+      - name: Run host tests (busdcvs, argos, wlan)
+        if: matrix.variant == '6.18-ack'
+        working-directory: work
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/agents"
+          echo "=== wlan check ==="
+          bash drivers612/conn/wlan/test-check.sh
+          echo "=== wlan release logging (6.18 build) ==="
+          python3 drivers612/conn/wlan/test-debug-options.py drivers612/conn/wlan/build.sh \
+            bsp618/src/drivers612/conn/wlan/work
+          wlan_h=bsp618/src/drivers612/conn/wlan/work/qcacld-3.0/configs/kbuild_defines.h
+          [ -s "$wlan_h" ] || { echo "missing $wlan_h" >&2; exit 1; }
+          if grep -Eq '^#define (CONFIG_WLAN_LOG_DEBUG|CONFIG_VERBOSE_DEBUG|CONFIG_DEBUG_RX_RING_BUFFER|CONFIG_DP_TRACE|CONFIG_RX_HASH_DEBUG|CONFIG_ENABLE_HAL_REG_WR_HISTORY|CONFIG_WLAN_POWER_DEBUG) ' "$wlan_h"; then
+            echo "debug logging is compiled into the 6.18 wlan.ko" >&2
+            grep -E '^#define (CONFIG_WLAN_LOG_DEBUG|CONFIG_VERBOSE_DEBUG|CONFIG_DEBUG_RX_RING_BUFFER|CONFIG_DP_TRACE|CONFIG_RX_HASH_DEBUG|CONFIG_ENABLE_HAL_REG_WR_HISTORY|CONFIG_WLAN_POWER_DEBUG) ' "$wlan_h" >&2
+            exit 1
+          fi
+          echo "=== argos DDR vote ==="
+          python3 drivers612/samsung-oneui/argos/test-ddr-vote.py
+          echo "=== busdcvs dt-fix ==="
+          bash drivers612/busdcvs/test-dt-bcl-modem.sh \
+            "${{ github.workspace }}/release-out/${{ matrix.variant }}/vendor-parts/vendor_boot.dtb"
 
       - name: Upload rebuilt vendor parts for commit-parts job
         if: steps.build.outputs.parts_updated == 'true'

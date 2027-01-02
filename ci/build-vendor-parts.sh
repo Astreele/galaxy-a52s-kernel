@@ -190,6 +190,52 @@ if [ -n "$ROM_DTBO" ] && [ -f "$ROM_DTBO" ]; then
     python3 -I "$WORK_DIR/drivers612/boarddt/tools/sysfscompat.py" apply -q \
     "$ST/android-r02.dtb" "$ST/android-r02.dtb"
 
+  # 6.12 parity fixes kept in drivers612/realboot/build-realboot.sh (QRNG=1, HALL=1):
+  # bind qrng_dlkm to the 5.4 rng node and enable the hall cover input.
+  DTB="$ST/android-r02.dtb"
+  RNG=/soc/rng@10d3000
+  if fdtget "$DTB" "$RNG" reg >/dev/null 2>&1; then
+    GEM=$(fdtget -tx "$DTB" /soc/interconnect@9100000 phandle 2>/dev/null || true)
+    CN2=$(fdtget -tx "$DTB" /soc/interconnect@1500000 phandle 2>/dev/null || true)
+    RPMH=$(fdtget -tx "$DTB" /soc/rsc@18200000/drv@2/qcom,rpmhclk phandle 2>/dev/null || true)
+    if [ -n "$GEM" ] && [ -n "$CN2" ] && [ -n "$RPMH" ]; then
+      fdtput -t s "$DTB" "$RNG" compatible qcom,msm-rng
+      fdtput -t x "$DTB" "$RNG" qcom,no-qrng-config
+      fdtput -t s "$DTB" "$RNG" interconnect-names data_path
+      fdtput -t x "$DTB" "$RNG" interconnects 0x$GEM 0x2 0x$CN2 0x20f
+      fdtput -t s "$DTB" "$RNG" clock-names km_clk_src
+      fdtput -t x "$DTB" "$RNG" clocks 0x$RPMH 0x18
+      log "dt: $RNG = qcom,msm-rng (hardware RNG)"
+    else
+      log "WARNING: QRNG provider phandles missing; DT fix skipped"
+    fi
+  else
+    log "WARNING: no $RNG node; QRNG DT fix skipped"
+  fi
+  HALL=/soc/hall_keys
+  if fdtget "$DTB" "$HALL/hall" linux,code >/dev/null 2>&1; then
+    fdtput -t s "$DTB" "$HALL" status okay
+    fdtput -t s "$DTB" "$HALL" label hall
+    fdtput -t x "$DTB" "$HALL/hall" linux,code 0
+    log "dt: $HALL enabled (hall cover, SW_LID)"
+  else
+    log "WARNING: no $HALL/hall node; hall DT fix skipped"
+  fi
+  # ARGOS DDR vote needs the 5.4 table path on the argos node (sec_argos.ko of_icc_get).
+  ARGOS=/soc/argos
+  if fdtget "$DTB" "$ARGOS" compatible >/dev/null 2>&1; then
+    GEMP=$(fdtget -t s "$DTB" /__symbols__ gem_noc 2>/dev/null || true)
+    MCP=$(fdtget -t s "$DTB" /__symbols__ mc_virt 2>/dev/null || true)
+    if [ -n "$GEMP" ] && [ -n "$MCP" ]; then
+      GEM=$(fdtget -tx "$DTB" "$GEMP" phandle 2>/dev/null || true)
+      MC=$(fdtget -tx "$DTB" "$MCP" phandle 2>/dev/null || true)
+      if [ -n "$GEM" ] && [ -n "$MC" ]; then
+        fdtput -t x "$DTB" "$ARGOS" interconnects 0x$GEM 2 0x$MC 512
+        log "dt: $ARGOS interconnects = gem_noc 2 -> mc_virt 512 (ARGOS DDR vote)"
+      fi
+    fi
+  fi
+
   mv "$ST/check-dt.sh.orig" "$WORK_DIR/drivers612/boarddt/check-dt.sh"
   log "android-r02.dtb built ($(stat -c %s "$ST/android-r02.dtb") bytes)"
   if [ "$VARIANT" = "6.18-ack" ]; then
@@ -268,10 +314,9 @@ if [ -f "$DIST_DIR/first-stage.a52sxq.list" ]; then
 fi
 
 # Stage order matching tested Android boot flow
-STAGE_ORDER="debug secure display kgsl kgsl2 dcvs video cpufreq i2c nfc touch fingerprint power powerpd vibrator camera dsp wlanb audio wlan"
-for s in $STAGE_ORDER; do
-  lf="$WORK_DIR/bsp618/android/stage-618/$s/load.list"
-  [ -f "$lf" ] || continue
+load_stage() {
+  local lf="$WORK_DIR/bsp618/android/stage-618/$1/load.list"
+  [ -f "$lf" ] || return 0
   while IFS= read -r line; do
     line="${line%%#*}"
     line="${line%%&*}"
@@ -282,6 +327,17 @@ for s in $STAGE_ORDER; do
     [[ "$tok" == *.ko ]] || continue
     echo "$tok" >> "$LOAD_RAW"
   done < "$lf"
+}
+for s in debug secure display kgsl kgsl2 dcvs video cpufreq i2c nfc touch fingerprint \
+         power powerpd vibrator camera dsp wlanb; do
+  load_stage "$s"
+done
+# bt_fm_slim needs btpower (last module of wlanb) and must load before audio/machine_dlkm;
+# snd-usb-audio-qmi also loads after wlanb and before audio.
+load_stage btslim
+load_stage usbaudio
+for s in audio wlan; do
+  load_stage "$s"
 done
 
 for mdir in modem radio; do
@@ -302,13 +358,16 @@ for mdir in modem radio; do
   done < "$lf"
 done
 
-# Include sdhci/cqhci/eud/phy-generic, dspboot, LPM, sensors factory, bwcompat, BT SLIMbus,
-# USB audio/ethernet, thermal cooling, and SoC sleep/QRNG modules
+# Include sdhci/cqhci/eud/phy-generic, dspboot, LPM, sensors factory, bwcompat, USB gadget
+# functions, USB ethernet, thermal cooling, and SoC sleep/QRNG modules. BT SLIMbus and USB
+# audio are loaded in the stage order above (after wlanb, before audio).
 for extra in \
   eud.ko phy-generic.ko qcom-cpufreq-hw.ko cqhci.ko sdhci-msm.ko \
   a52sxq_dsp_boot.ko qcom_lpm.ko adsp_factory_dlkm.ko a52sxq_bwcompat.ko a52sxq_volkey.ko \
-  qcom_stats.ko qrng_dlkm.ko snd-usb-audio-qmi.ko \
-  bam_dma.ko slimbus.ko slim-qcom-ngd-ctrl.ko bt_fm_slim.ko \
+  qcom_stats.ko qrng_dlkm.ko \
+  cpufreq_limit.ko sec_argos.ko \
+  i2c-algo-bit.ko i2c-gpio.ko sx9360.ko \
+  usb_f_cdev.ko usb_f_ccid.ko usb_f_qdss.ko \
   mii.ko usbnet.ko cdc_ether.ko cdc_ncm.ko r8152.ko asix.ko ax88179_178a.ko \
   thermal_pause.ko cpu_hotplug.ko qti_cpufreq_cdev.ko cpu_voltage_cooling.ko \
   qti_devfreq_cdev.ko qcom-spmi-temp-alarm.ko bcl_pmic5.ko qti_qmi_cdev.ko \
