@@ -36,8 +36,8 @@ names = ("argos_find_index", "find_max", "check_update_freq", "argos_set_cpu", "
          "argos_wifi_direction", "argos_freq_lock", "argos_unlock_locked", "argos_block_enable",
          "argos_release_all", "argos_reboot_notifier", "argos_level", "argos_pm_qos_notify",
          "nt_aggregate", "nt_update_wifi_ddr", "nt_update_target", "nt_open", "nt_release", "nt_write",
-         "argos_status_show", "argos_probe", "argos_remove")
-optional_names = {"argos_wifi_direction", "argos_level", "nt_update_wifi_ddr"}
+         "argos_status_show", "argos_probe", "argos_remove", "argos_acquire_ddr_path")
+optional_names = {"argos_wifi_direction", "argos_level", "nt_update_wifi_ddr", "argos_acquire_ddr_path"}
 names = tuple(name for name in names if name not in optional_names or f" {name}(" in source)
 
 defines = ("CFLM_ARGOS", "DVFS_ARGOS_ID", "TYPE_SHIFT", "TYPE_MASK_BIT", "FREQ_UNLOCK", "SKIP_FREQ_UPDATE",
@@ -107,6 +107,8 @@ struct argos_platform_data {
 NT_REQ_DECLARATION
 static struct argos_platform_data *argos_pdata;
 static bool argos_stopped;
+static struct device *argos_dev;
+static void argos_acquire_ddr_path(void);
 static struct icc_path icc_path, *path_argos_bw;
 static struct icc_path *offered_path;
 static struct icc_node nodes[2];

@@ -1,0 +1,21 @@
+thermal: qcom-spmi-adc-tm5: accept 6.18 iio_read_channel_processed() return
+
+On 6.18 iio_read_channel_processed() returns 0 on success. The 6.12
+vendor driver requires IIO_VAL_INT (1), so adc_tm5_get_temp() returns
+-EINVAL for every ADC thermal zone and the thermal core disables the
+four zones with "Unable to get temperature, disabling!".
+
+Match ACK 6.18 and drop the stale IIO_VAL_INT check.
+
+--- a/bsp612/soc-repo/drivers/thermal/qcom/qcom-spmi-adc-tm5.c	2027-01-02 10:05:02.013998546 +0000
++++ b/bsp612/soc-repo/drivers/thermal/qcom/qcom-spmi-adc-tm5.c	2027-01-02 10:05:02.091530942 +0000
+@@ -368,9 +368,6 @@
+ 	if (ret < 0)
+ 		return ret;
+ 
+-	if (ret != IIO_VAL_INT)
+-		return -EINVAL;
+-
+ 	return 0;
+ }
+ 

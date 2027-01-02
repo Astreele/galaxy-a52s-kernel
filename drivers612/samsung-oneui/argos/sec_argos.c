@@ -183,6 +183,7 @@ static int boost_unlock_freq[BOOST_MAX] = {
 
 /* Serialize the DDR request aggregate and its ICC path, including exported block calls. */
 static DEFINE_MUTEX(argos_ddr_lock);
+static struct device *argos_dev;
 static struct icc_path *path_argos_bw;
 static int ddr_accepted_mhz;
 static int ddr_error;
@@ -519,10 +520,31 @@ static void argos_set_cpu(int freq)
 		fn(DVFS_ARGOS_ID, (unsigned int)freq);
 }
 
+static void argos_acquire_ddr_path(void)
+{
+	struct icc_path *path;
+
+	lockdep_assert_held(&argos_ddr_lock);
+	if (path_argos_bw || !argos_dev)
+		return;
+
+	path = of_icc_get(argos_dev, NULL);
+	if (IS_ERR(path)) {
+		long err = PTR_ERR(path);
+
+		if (err != -EPROBE_DEFER)
+			pr_warn_ratelimited("DDR path unavailable (%ld)\n", err);
+		return;
+	}
+
+	path_argos_bw = path;
+}
+
 static void argos_set_ddr(int mhz)
 {
 	lockdep_assert_held(&argos_ddr_lock);
 
+	argos_acquire_ddr_path();
 	if (!path_argos_bw || mhz == ddr_accepted_mhz) {
 		ddr_error = 0;
 		return;
@@ -985,6 +1007,7 @@ static ssize_t argos_status_show(struct device *dev, struct device_attribute *at
 	len += sysfs_emit_at(buf, len, "target: 0x%x requests: %d writes: %lu notifies: %lu\n",
 			     nt_target, nreq, nt_writes, nt_notifies);
 	mutex_lock(&argos_ddr_lock);
+	argos_acquire_ddr_path();
 	/* Keep the existing max field as the requested maximum, in MHz. */
 	len += sysfs_emit_at(buf, len, "cpu: %s max %d\nddr: %s max %d\n",
 			     READ_ONCE(p_set_freq_limit) ? "cpufreq_limit" : "none",
@@ -1156,11 +1179,12 @@ static int argos_probe(struct platform_device *pdev)
 {
 	struct icc_path *path;
 
+	argos_dev = &pdev->dev;
 	path = of_icc_get(&pdev->dev, NULL);
 	if (IS_ERR(path)) {
 		if (PTR_ERR(path) == -EPROBE_DEFER)
 			return -EPROBE_DEFER;
-		dev_dbg(&pdev->dev, "no DDR path (%ld)\n", PTR_ERR(path));
+		pr_warn_ratelimited("DDR path unavailable (%ld)\n", PTR_ERR(path));
 		path = NULL;
 	}
 
@@ -1179,6 +1203,7 @@ static void argos_remove(struct platform_device *pdev)
 	/* icc_put() drops the vote and reports a failed zero request. */
 	icc_put(path_argos_bw);
 	path_argos_bw = NULL;
+	argos_dev = NULL;
 	ddr_accepted_mhz = DDR_UNLOCK_FREQ;
 	ddr_error = 0;
 	mutex_unlock(&argos_ddr_lock);

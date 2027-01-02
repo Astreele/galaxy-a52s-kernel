@@ -78,7 +78,19 @@ WIFI TX table (`576000` for the 20 Mbps row, `2131200` for the 200 Mbps row). Th
 appear as a vote on `mc_virt`/`gem_noc` if the interconnect debugfs is available.
 
 If `argos_status` reports `ddr: none`, the `interconnects` property is missing or the DT overlay
-did not apply. Check `fdtget -t x /proc/device-tree/soc/argos interconnects`.
+did not apply. Check `fdtget -t x /proc/device-tree/soc/argos interconnects`. If the property is
+present, check `dmesg | grep -i "DDR path unavailable"`: ARGOS now retries `of_icc_get()` when the
+status or a vote runs, and logs the exact ICC error code. On non-OneUI ROMs `argosd` is absent,
+so `pidof argosd` is normally empty and the ARGOS node stays at 0 requests until userspace writes
+`/dev/network_throughput`.
+
+### Thermal ADC monitor zones (`0173`)
+
+`qcom-spmi-adc-tm5` on 6.18 must ignore the stale `IIO_VAL_INT` return check: 6.18
+`iio_read_channel_processed()` returns 0 on success. Without this patch the four ADC thermal zones
+(`quiet`, `camera`, `rear-cam`, `xo-therm-usr`) are disabled with
+`Unable to get temperature, disabling!`. After this patch, check that no thermal zone is disabled
+and that the `qcom-spmi-adc-tm5` zones report temperatures.
 
 ### 2. Bus DCVS battery-alarm modem cooling map fix (`9ddeef5`, `d8a67e5`)
 
