@@ -9,6 +9,17 @@ dir=$root/drivers612/conn/wlan
 wk=$dir/work
 mkdir -p "$dir" "$wk"/{platform,qcacld-3.0}
 cp "$here/build.sh" "$dir"
+# Use an LLVM toolchain that exists here (6.18 CI has r596125, not r547379).
+llvm=${LLVM:-}
+if [ -z "$llvm" ]; then
+  for tc in clang-r596125 clang-r547379; do
+    d=${ANDROID_TREE:-$HOME/android}/prebuilts/clang/host/linux-x86/$tc/bin
+    if [ -x "$d/llvm-nm" ] && [ -x "$d/llvm-readelf" ]; then llvm=$d; break; fi
+  done
+fi
+[ -n "$llvm" ] || llvm=$(dirname "$(command -v llvm-nm)")
+[ -x "$llvm/clang" ] && clang_bin=$llvm/clang || clang_bin=clang
+sed -i "s|^LLVM=.*|LLVM=$llvm/|" "$dir/build.sh"
 expect() {
   local rc=0
   bash "$dir/build.sh" check >"$root/log" 2>&1 || rc=$?
@@ -52,7 +63,7 @@ rm -f "$root/args"
 PATH="$root/bin:$PATH" WLAN_DEBUG_LOG=1 bash "$dir/build.sh" qcacld >/dev/null 2>&1 || true
 check_log_args debug
 expect 1 'missing module'
-clang --target=aarch64-linux-gnu -c -x c -o "$root/example" - <<'C'
+"$clang_bin" --target=aarch64-linux-gnu -c -x c -o "$root/example" - <<'C'
 __attribute__((section(".modinfo"))) const char version[] = "vermagic=6.12.81";
 extern void needed(void);
 void init(void) { needed(); }
